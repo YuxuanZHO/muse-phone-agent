@@ -1,0 +1,34 @@
+// build.gradle.kts.fragment — Module 3 (LSPosed API 102 light bridge).
+// NOT a standalone build file. The coordinator merges this into
+// droidbridge/root-frontend/build.gradle.kts at packaging time (see BUILD-WIRING.md).
+// Do NOT add YukiHookAPI: the bridge uses the plain libxposed API 102 only.
+
+dependencies {
+    // compileOnly: the API is provided by LSPosed at runtime, never bundled.
+    // Version 102.0.0 is on Maven Central (io.github.libxposed:api:102.0.0, AAR).
+    // *** NOT in the offline Gradle cache (verified 2026-12-11) ***
+    // First build needs network, OR vendor the AAR (see BUILD-WIRING.md §2).
+    compileOnly("io.github.libxposed:api:102.0.0")
+
+    // Deliberately NOT included: io.github.libxposed:service (remote prefs /
+    // framework service). The bridge uses a plain LocalSocket + flag file
+    // instead, so no service dependency is needed.
+}
+
+// Recommended wiring (option B, see BUILD-WIRING.md §3): compile the module
+// sources as part of :root-frontend so src/main/resources/META-INF/xposed/*
+// is packaged into the APK automatically.
+// android {
+//     sourceSets.named("main") {
+//         java.srcDir("magisk/xposed/src/main/java")          // module side
+//         java.srcDir("magisk/xposed/app-side")               // app side (same package root)
+//         resources.srcDir("magisk/xposed/src/main/resources") // META-INF/xposed/*
+//     }
+// }
+// NOTE: app-side files live in package com.droidbridge.root, module-side in
+// com.droidbridge.xposed; two java.srcDir entries in one source set is fine.
+
+// R8 / ProGuard (append to the app proguard file at packaging time):
+//   -keep public class * extends io.github.libxposed.api.XposedModule { *; }
+//   -keep class com.droidbridge.xposed.** { *; }
+//   -adaptresourcefilenames   # keeps META-INF/xposed/* file names under R8

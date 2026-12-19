@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- v7.1.2 壁纸权限申请修复：v7.0 起壁纸真实显示/取色走 WallpaperManager
+         （peekDrawable/getWallpaperColors）。部分 ROM（MIUI/HyperOS 等）对
+         App 读壁纸强制校验 READ_EXTERNAL_STORAGE（maxSdkVersion 32，T+ 由
+         READ_MEDIA_* 家族承担；App minSdk=33，该声明只在 ROM 私有校验路径
+         起兜底作用），缺声明时 peekDrawable 直接 SecurityException/null，
+         壁纸开关开了也回退渐变。真实运行时申请走设置页
+         （V70ThemeSettingsUi 壁纸开关），见 rememberWallpaperPermission。 -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <!-- v4.7: detect an active VPN on the tunnel page (normal permission, no prompt). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+
+    <queries>
+        <!-- Launchable apps, so an automation step can offer the app to open. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <application
+        android:name=".RootApplication"
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:enableOnBackInvokedCallback="true"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- v7.0 小任务8 应用图标切换：activity-alias 备选启动器入口
+             （中文名「星空」，备选自适应图标 ic_launcher_alt）。
+             MainActivity 主入口 intent-filter 保留（桌面不消失、既有入口
+             组件不破坏）；alias 默认 enabled=false，切换走
+             ThemeSettings.updateHomeAppIcon() → PackageManager setComponentEnabledSetting，
+             与主入口恰好一开一关（rootHomeAppIcon 纯函数可单测）。
+             两个入口指向同一 activity，桌面点击行为一致。 -->
+        <activity-alias
+            android:name=".HomeIconAlt"
+            android:label="星空"
+            android:icon="@mipmap/ic_launcher_alt"
+            android:enabled="false"
+            android:exported="true"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- v7.1 通知快捷回复：RemoteInput 回复落在本接收器，
+             走现有私密频道发送链路（PrivateChannelStore.appendMessage）。 -->
+        <receiver
+            android:name=".MuseReplyReceiver"
+            android:exported="false" />
+    </application>
+</manifest>

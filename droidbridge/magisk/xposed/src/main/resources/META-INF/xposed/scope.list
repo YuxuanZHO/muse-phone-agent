@@ -1,0 +1,10 @@
+# Minimal scope: one package per line, NO wildcards.
+# `system` is the LSPosed token for system_server (NOT the `android` package:
+# `android` is deliberately NOT listed — it would widen injection).
+# Named apps get only the ultra-light Activity.onResume trigger, default OFF
+# in the flag file (see BridgeGate.kt). Everything else keeps using the
+# existing Root + VirtualDisplay channel and is never hooked.
+system
+com.android.deskclock
+com.tencent.mobileqq
+com.tencent.mm

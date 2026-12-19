@@ -1,0 +1,8 @@
+# LSPosed Modern API 102 module configuration (META-INF/xposed/module.prop).
+# Packaged INSIDE the APK at META-INF/xposed/module.prop (not the Magisk module.prop).
+# The Magisk module.prop (id=muse-phone-agent) needs NO xposed keys.
+minApiVersion=102
+targetApiVersion=102
+staticScope=false
+exceptionMode=protective
+autoHotReload=false
