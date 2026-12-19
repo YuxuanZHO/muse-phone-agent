@@ -1,0 +1,78 @@
+# ---- 签名/凭据类（绝对不推送）----
+*.keystore
+*.jks
+*.pk8
+*.p12
+*.pem
+*.key
+*.gpg
+id_rsa*
+.env*
+*secret*
+*credential*
+*password*
+muse-phone-agent.keystore
+secrets/
+
+# ---- 工具链与依赖缓存（不入库）----
+sdk/
+gradle-home/
+.gradle-home/
+gradle-home-clean/
+gradle-dist/
+gradle-test/
+rustup/
+cargo/
+go/
+gopath/
+gotmp/
+robolectric-deps/
+ocr/
+downloads/
+host-tools/
+android-home/
+ocr/downloads-tmp/
+ocr/tools/venv/
+node_modules/
+__pycache__/
+
+# ---- 构建产物 ----
+**/build/
+build/
+.gradle/
+.kotlin/
+*.apk
+*.aab
+*.dex
+*.idsig
+*.zip
+rust/target/
+
+# ---- 交付物与多版本快照目录 ----
+deliverables-*/
+module-stage/
+module-stage-*/
+screenshots-*/
+goals/
+incoming/
+tmp/
+
+# ---- 运行日志与临时文件 ----
+*.log
+*.part
+*.bak-*
+v*-tasks/
+watch-v70.sh
+tmp-*
+
+# ---- 测试夹具中的私钥（按审计报告 1.1 节精确排除）----
+droidbridge/tools/fixtures/release/manifest-test-private-key.pem
+
+# ---- IDE 与系统文件 ----
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+*~
+*.swp
