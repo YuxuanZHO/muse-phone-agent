@@ -1,0 +1,17 @@
+[package]
+name = "pool"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Independent Account/API Pool engine: multi-key failover for OpenAI-compatible model pools (no UI)"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true
