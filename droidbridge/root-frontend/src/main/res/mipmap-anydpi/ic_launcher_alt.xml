@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v7.0 小任务8 备选应用图标（中文「星空」）：简单矢量自适应图标，
+     复用既有 ic_launcher_background（资源不重复、主题一致），前景为
+     星点 + 弦月矢量（与默认「M」图标区分），中文名见 alias label。 -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground_alt" />
+    <monochrome android:drawable="@drawable/ic_launcher_foreground_alt" />
+</adaptive-icon>

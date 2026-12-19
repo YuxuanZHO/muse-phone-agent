@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v7.0 小任务8 备选图标前景（星点 + 弦月），画布同系统自适应图标安全区
+     （外圈 18dp/108dp 是遮罩区，中心 66/108 内为可视区）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 弦月：大圆与偏移圆做差形（path fillType evenOdd 近似月牙）。 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,30 a24,24 0 1,0 0.01,0 z M64,36 a20,20 0 1,1 -0.01,0 z"
+        android:fillType="evenOdd" />
+    <!-- 星点。 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M70,62 l2.2,4.6 4.8,0.9 -3.5,3.4 0.9,4.9 -4.4,-2.4 -4.4,2.4 0.9,-4.9 -3.5,-3.4 4.8,-0.9 z" />
+    <path
+        android:fillColor="#B3FFFFFF"
+        android:pathData="M42,64 l1.4,2.9 3.1,0.6 -2.3,2.2 0.6,3.1 -2.8,-1.5 -2.8,1.5 0.6,-3.1 -2.3,-2.2 3.1,-0.6 z" />
+</vector>
