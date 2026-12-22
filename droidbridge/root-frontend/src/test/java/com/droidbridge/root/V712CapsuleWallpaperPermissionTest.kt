@@ -49,7 +49,7 @@ class V712CapsuleWallpaperPermissionTest {
     fun dockOffGeometry_doesNotTouchStatusBarBlurPins() {
         // 胶囊几何只动 MuseTopBar 外层 padding/shape，状态栏带 blur 口径不动。
         assertEquals(56f, statusBarBlurBarHeightDp(), 0.0001f)
-        assertEquals(22f, statusBarBlurRadiusDp(), 0.0001f)
+        assertEquals(14f, statusBarBlurRadiusDp(), 0.0001f)
         assertTrue(statusBarBlurAllowed(hazeBars = true, navBarBlur = true))
         assertFalse(statusBarBlurAllowed(hazeBars = true, navBarBlur = false))
     }

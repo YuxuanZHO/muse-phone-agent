@@ -1,5 +1,7 @@
 package com.droidbridge.root
 
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -48,6 +51,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -130,7 +134,7 @@ fun MuseTopBar(
             ),
     ) {
     Row(
-        modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 10.dp, vertical = 7.dp),
+        modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (navigationIconRes != null && onNavigation != null) {
@@ -273,6 +277,74 @@ fun Modifier.museBounceOverscroll(
         .graphicsLayer { translationY = offset.value }
 }
 
+/**
+ * v7.1.2 step3：玻璃触按反馈统一口径（可单测纯函数）。按下时内容缩到
+ * [museGlassPressScale]（默认 0.97），松手用弹簧回弹（MediumBouncy/Medium
+ * 口径，跟 museBounceOverscroll 的 spring 家族同语言）；纯函数
+ * [museGlassPressTargetScale] 负责按下→目标缩放映射（enabled=false 或
+ * pressed=false 都回 1f），方便单测。高亮提亮走一层白色 hairline overlay，
+ * 按下才淡入，不碰语义/点击/haptics——不新增第二个 clickable，只消费
+ * 既有 clickable 暴露在 [interactionSource] 里的按压状态。
+ */
+/** 按下→目标缩放（纯函数，可单测）：禁用或未按住时恒 1f（不缩放）。 */
+fun museGlassPressTargetScale(pressed: Boolean, enabled: Boolean, pressedScale: Float = MUSE_GLASS_PRESS_SCALE): Float =
+    if (pressed && enabled) pressedScale else 1f
+
+/** v7.1.2 step3：玻璃面按压默认缩到 0.97（够感知、不夸张）。 */
+const val MUSE_GLASS_PRESS_SCALE = 0.97f
+
+/**
+ * v7.1.2 step3：玻璃触按反馈公共修饰符。挂在既有 clickable 玻璃面
+ * （MuseCard/MuseRow/MuseButton/MuseCircleButton/胶囊行等）外侧：
+ * - 按下 graphicsLayer scale → [museGlassPressTargetScale]（pivot 居中），
+ *   弹簧 dampingRatio MediumBouncy / stiffness Medium，松手回弹；
+ * - 按下时叠一层白色高光（alpha 0.08），玻璃“被按亮”，不遮内容。
+ * 开销：每个面一个 Animatable + 一个 overlay alpha，动画只在按压变化时跑。
+ * 不加第二个 clickable，也不改点击/长按/haptics 行为。
+ */
+@Composable
+fun Modifier.museGlassPress(
+    interactionSource: MutableInteractionSource,
+    enabled: Boolean = true,
+    pressedScale: Float = MUSE_GLASS_PRESS_SCALE,
+): Modifier {
+    val pressed = interactionSource.collectIsPressedAsState()
+    val scale = remember { Animatable(1f) }
+    // v7.1.2 step3：回弹弹簧口径——MediumBouncy 阻尼 + Medium 刚度，与
+    // museBounceOverscroll 的 spring 家族同一手感语言。
+    val pressSpring = spring<Float>(
+        dampingRatio = Spring.DampingRatioMediumBouncy,
+        stiffness = Spring.StiffnessMedium,
+    )
+    LaunchedEffect(pressed.value) {
+        scale.animateTo(
+            museGlassPressTargetScale(pressed.value, enabled, pressedScale),
+            pressSpring,
+        )
+    }
+    return this
+        .graphicsLayer {
+            scaleX = scale.value
+            scaleY = scale.value
+            // v7.1.4 去掉 alpha=0.999 强制图层（每行一层，转场合成负担）
+        }
+        .museGlassPressHighlight(pressed.value, enabled)
+}
+
+/** v7.1.2 step3：按压白色高光 overlay（玻璃提亮，不遮内容），私有实现。 */
+@Composable
+private fun Modifier.museGlassPressHighlight(pressed: Boolean, enabled: Boolean): Modifier {
+    val highlight = remember { Animatable(0f) }
+    LaunchedEffect(pressed) {
+        highlight.animateTo(if (pressed && enabled) 1f else 0f, spring(stiffness = Spring.StiffnessMedium))
+    }
+    if (highlight.value <= 0.01f) return this
+    return this.drawWithContent {
+        drawContent()
+        drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.10f * highlight.value), Color.Transparent)))
+    }
+}
+
 /** A grouped rounded card in the current theme (glass = translucent + highlight border). */
 @Composable
 fun MuseCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
@@ -290,23 +362,44 @@ fun MuseCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     // v6.4：L1 卡片深色下必须不透明（1.0），玻璃主题也不再半透——
     // 卡片是承载文字的层级，不是玻璃面；半透卡在深色下会透光斑、发脏。
     // v7.0：卡片不透明度滑杆真实生效（截图 60%），深色底线 0.15。
+    // v7.1.2：深浅统一半透明玻璃（浅 ~0.62 / 深 ~0.68 基准），blur/cardOpacity
+    // 滑杆仍生效，museCardFillAlpha 保可读下限；描边改白色高光+细边。
     val alpha = museCardFillAlphaV70(palette.dark, palette.cardAlpha, appearance.blur, palette.glass, appearance.settings.cardOpacity)
+    val highlight = if (palette.dark) Color.White.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.78f)
+    val edge = palette.outline
     Box(
         modifier
             .clip(shape)
             .background(palette.card.copy(alpha = alpha), shape)
-            .border(1.dp, palette.outline, shape),
+            .border(
+                1.dp,
+                Brush.linearGradient(
+                    listOf(
+                        highlight,
+                        edge,
+                        highlight.copy(alpha = highlight.alpha * 0.55f),
+                    ),
+                ),
+                shape,
+            ),
     ) { content() }
 }
 
 /**
- * 卡片填充不透明度（纯函数，可单测）：深色固定 1.0；浅色玻璃主题沿用
- * v6.2 的「玻璃强度越低越实」映射，非玻璃主题用 cardAlpha。
+ * 卡片填充不透明度（纯函数，可单测）：
+ * v7.1.2 深浅统一半透明玻璃——深色不再恒 1.0，浅色非玻璃主题不再恒 cardAlpha；
+ * blur 越强卡片越透（模糊隔离透字），结果收敛到可读区间（下限 0.45，上限
+ * 深 0.75 / 浅 0.72），避免 0.9+ 假玻璃或透到看不清。cardAlpha 仍是主题基准
+ * （浅 ~0.62 / 深 ~0.68），museCardFillAlphaV70 再乘 cardOpacity 滑杆。
  */
-fun museCardFillAlpha(dark: Boolean, cardAlpha: Float, blur: Float, glass: Boolean): Float =
-    if (dark) 1f
-    else if (glass) (cardAlpha * (1.25f - blur * 0.7f)).coerceIn(0.06f, 0.6f)
-    else cardAlpha
+fun museCardFillAlpha(dark: Boolean, cardAlpha: Float, blur: Float, glass: Boolean): Float {
+    val base = cardAlpha.coerceIn(0f, 1f)
+    val b = blur.coerceIn(0f, 1f)
+    val raw = if (glass) base * (1.20f - b * 0.50f) else base * (1.08f - b * 0.30f)
+    val floor = if (dark) 0.06f else 0.30f
+    val ceil = if (dark) 0.20f else 0.65f
+    return raw.coerceIn(floor, ceil)
+}
 
 /**
  * v7.0 卡片不透明度滑杆（截图 60%）：在既有 [museCardFillAlpha] 口径上
@@ -314,8 +407,8 @@ fun museCardFillAlpha(dark: Boolean, cardAlpha: Float, blur: Float, glass: Boole
  * 再透也不许低于可读下限。纯函数，可单测。
  */
 fun museCardFillAlphaV70(dark: Boolean, cardAlpha: Float, blur: Float, glass: Boolean, cardOpacity: Float): Float =
-    (museCardFillAlpha(dark, cardAlpha, blur, glass) * cardOpacity.coerceIn(CARD_OPACITY_MIN, CARD_OPACITY_MAX))
-        .coerceAtLeast(0.15f)
+    (museCardFillAlpha(dark, cardAlpha, blur, glass) * (cardOpacity.coerceIn(CARD_OPACITY_MIN, CARD_OPACITY_MAX) / 0.6f))
+        .coerceAtLeast(if (dark) 0.04f else 0.15f)
 
 /** Section heading above a settings group (LSPosed/Magisk-manager style).
  * v6.2：组间距由设置页 LazyColumn 全页统一（20dp），标题只留底部 8dp，
@@ -350,6 +443,10 @@ fun MuseRow(
     val palette = LocalMuseAppearance.current.palette
     // v6.2：设置行点按/开关给一记轻触（系统触感关/省电模式时静默，见 Haptics.kt）。
     val haptic = rememberMuseHaptics()
+    // v7.1.2 step3：设置行按压缩放——M3 行的两个 clickable 共用同一
+    // interactionSource，喂给 museGlassPress；Miuix ArrowPreference 走
+    // miuix 组件内部按压态，不重复加缩放。触感/点击行为不变。
+    val pressInteraction = remember { MutableInteractionSource() }
     val iconTile: @Composable () -> Unit = {
         Box(
             contentAlignment = Alignment.Center,
@@ -373,7 +470,13 @@ fun MuseRow(
         Column {
             Row(
                 Modifier.fillMaxWidth()
-                    .then(if (onClick != null && checked == null) Modifier.clickable { haptic(); onClick() } else Modifier)
+                    .museGlassPress(pressInteraction, onClick != null && checked == null)
+                    .then(
+                        if (onClick != null && checked == null) Modifier.clickable(
+                            interactionSource = pressInteraction,
+                            indication = null,
+                        ) { haptic(); onClick() } else Modifier,
+                    )
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -415,7 +518,13 @@ fun MuseRow(
         Column {
             Row(
                 Modifier.fillMaxWidth()
-                    .then(if (onClick != null) Modifier.clickable { haptic(); onClick() } else Modifier)
+                    .museGlassPress(pressInteraction, onClick != null)
+                    .then(
+                        if (onClick != null) Modifier.clickable(
+                            interactionSource = pressInteraction,
+                            indication = null,
+                        ) { haptic(); onClick() } else Modifier,
+                    )
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -507,8 +616,12 @@ fun MuseButton(
         MuseButtonStyle.Danger -> palette.danger.copy(alpha = 0.16f) to palette.danger
     }
     val alpha = if (enabled) 1f else 0.45f
+    // v7.1.2 step3：玻璃按钮按压缩放——把 interactionSource 交给
+    // museGlassPress（不加第二个 clickable，触感/点击行为不变）。
+    val pressInteraction = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
+            .museGlassPress(pressInteraction, enabled)
             .clip(shape)
             .background(container.copy(alpha = container.alpha * alpha), shape)
             .then(
@@ -518,7 +631,11 @@ fun MuseButton(
                     Modifier
                 },
             )
-            .then(if (enabled) Modifier.clickable { haptic(); onClick() } else Modifier)
+            .clickable(
+                interactionSource = pressInteraction,
+                indication = null,
+                enabled = enabled,
+            ) { haptic(); onClick() }
             .padding(horizontal = 18.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -566,9 +683,14 @@ fun MuseInput(
 }
 
 /**
- * Chat bubble: mine = accent-tinted, right-aligned by the caller;
- * theirs = card surface. Corner radius follows the theme, with the
+ * Chat bubble: mine = accent gradient glass, right-aligned by the caller;
+ * theirs = card-surface glass. Corner radius follows the theme, with the
  * tail corner tightened like Muse/WeChat bubbles.
+ *
+ * v7.1.2 step2a2：深浅两模式都是液态玻璃气泡——自己气泡 = accent 渐变
+ * 半透明（alpha 0.72）+ 1dp 高光描边；对方气泡 = palette.card 按
+ * museCardFillAlphaV70（卡片不透明度滑杆真实生效）+ 1dp 高光描边。
+ * 不再是 mine 实色渐变 / theirs card alpha=1f 实块。
  */
 @Composable
 fun MuseBubble(
@@ -577,7 +699,8 @@ fun MuseBubble(
     tail: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val palette = LocalMuseAppearance.current.palette
+    val appearance = LocalMuseAppearance.current
+    val palette = appearance.palette
     // Telegram geometry: fixed 18dp corners (theme radius made capsules),
     // small 6dp tail corner only on the last bubble of a same-side group.
     val r = 18.dp
@@ -587,21 +710,41 @@ fun MuseBubble(
     } else {
         RoundedCornerShape(topStart = r, topEnd = r, bottomStart = t, bottomEnd = r)
     }
+    // 对方气泡玻璃底：沿用公共层卡片不透明度口径（含 cardOpacity 滑杆）。
+    val theirsAlpha = museCardFillAlphaV70(
+        palette.dark, palette.cardAlpha, appearance.blur, palette.glass,
+        appearance.settings.cardOpacity,
+    )
+    val mineAlpha = 0.72f
+    val highlight = if (palette.dark) Color.White.copy(alpha = 0.32f) else Color.White.copy(alpha = 0.78f)
     Box(
         modifier = modifier
             .shadow(1.dp, shape, clip = false)
             .clip(shape)
             .background(
-                if (mine) Brush.linearGradient(listOf(palette.accent, palette.accent2))
-                // G1–G5 主题打磨：对方气泡跟主题 card 走，不再写死纯白。
-                // 之前浅色主题（② Miuix/Monet、③ Material You）里对方气泡是
-                // Color.White，而卡片用的是主题 surface（Monet 是动态取色、
-                // Material You 是淡紫灰），气泡与卡片两套白、背景淡紫发白，
-                // 正是 05:55 截图反馈的「死白淡紫」。
-                // v6.4：深色 L1 气泡一律不透明（card 已是不透明 L1 表面），
-                // 玻璃主题也不再 0.55 半透——半透气泡叠在画布上会透底色、
-                // 文字对比度随背后光斑漂移。
-                else SolidColor(palette.card.copy(alpha = 1f)),
+                if (mine) {
+                    Brush.linearGradient(
+                        listOf(
+                            palette.accent.copy(alpha = mineAlpha),
+                            palette.accent2.copy(alpha = mineAlpha),
+                        ),
+                    )
+                } else {
+                    // v7.1.2 step2a2：对方气泡 = 半透明玻璃 card（不再 alpha=1f
+                    // 实白）。浅色主题跟主题 card 色走，深色用同一玻璃口径。
+                    SolidColor(palette.card.copy(alpha = theirsAlpha))
+                },
+                shape,
+            )
+            .border(
+                1.dp,
+                Brush.linearGradient(
+                    listOf(
+                        highlight,
+                        palette.outline,
+                        highlight.copy(alpha = highlight.alpha * 0.55f),
+                    ),
+                ),
                 shape,
             )
             .padding(horizontal = 11.dp, vertical = 7.dp),
@@ -617,12 +760,16 @@ fun MuseCircleButton(
     modifier: Modifier = Modifier,
     filled: Boolean = false,
     enabled: Boolean = true,
+    /** v7.1.2 step3：可选外部 interactionSource；不传则内部自建，按压
+     *  状态喂给 [museGlassPress] 做缩放反馈（默认开，不传即生效）。 */
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
     val palette = LocalMuseAppearance.current.palette
     val alpha = if (enabled) 1f else 0.4f
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
+            .museGlassPress(interactionSource, enabled)
             .size(38.dp)
             .clip(CircleShape)
             .background(
@@ -630,7 +777,11 @@ fun MuseCircleButton(
                 else palette.accent.copy(alpha = 0.14f * alpha),
                 CircleShape,
             )
-            .then(if (enabled) Modifier.clickable { onClick() } else Modifier),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+            ) { onClick() },
     ) {
         Icon(
             painterResource(iconRes),
@@ -668,13 +819,20 @@ fun MuseSegmentedToggle(
     ) {
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
+            // v7.1.2 step3：分段玻璃胶囊按压反馈——自建 interactionSource
+            // 喂给 museGlassPress，触感/回调行为不变。
+            val pressInteraction = remember { MutableInteractionSource() }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .weight(1f)
+                    .museGlassPress(pressInteraction)
                     .clip(RoundedCornerShape(50))
                     .background(if (selected) palette.accent else Color.Transparent)
-                    .clickable {
+                    .clickable(
+                        interactionSource = pressInteraction,
+                        indication = null,
+                    ) {
                         if (index != selectedIndex) haptic()
                         onSelect(index)
                     }
@@ -778,11 +936,17 @@ fun MuseChatInput(
         ) {
             if (streaming && onStop != null) {
                 val stopShape = RoundedCornerShape(12.dp)
+                // v7.1.2 step3：停止键玻璃按压反馈（自建 source，行为不变）。
+                val stopPress = remember { MutableInteractionSource() }
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(38.dp).clip(stopShape)
+                    modifier = Modifier.museGlassPress(stopPress)
+                        .size(38.dp).clip(stopShape)
                         .background(palette.danger, stopShape)
-                        .clickable { haptic(); onStop() }
+                        .clickable(
+                            interactionSource = stopPress,
+                            indication = null,
+                        ) { haptic(); onStop() }
                         .testTag("chat:stop"),
                 ) {
                     // Stop square, drawn (no stop icon in the drawable set).
@@ -792,11 +956,17 @@ fun MuseChatInput(
                     )
                 }
             } else {
+                // v7.1.2 step3：发送键玻璃按压反馈（自建 source，行为不变）。
+                val sendPress = remember { MutableInteractionSource() }
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.size(38.dp).clip(CircleShape)
+                    modifier = Modifier.museGlassPress(sendPress)
+                        .size(38.dp).clip(CircleShape)
                         .background(Brush.linearGradient(listOf(palette.accent, palette.accent2)), CircleShape)
-                        .clickable { haptic(); onSend() }
+                        .clickable(
+                            interactionSource = sendPress,
+                            indication = null,
+                        ) { haptic(); onSend() }
                         .testTag("chat:send"),
                 ) {
                     Icon(

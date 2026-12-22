@@ -24,7 +24,7 @@ class V64GlassLayoutTest {
             museGlassTintAlphaFor(panel = false, dark = true),
             0.001f,
         )
-        assertEquals(0.34f, museGlassTintAlphaFor(panel = false, dark = true), 0.001f)
+        assertEquals(0.06f, museGlassTintAlphaFor(panel = false, dark = true), 0.001f)
     }
 
     @Test
@@ -35,7 +35,7 @@ class V64GlassLayoutTest {
             museGlassTintAlphaFor(panel = true, dark = true),
             0.001f,
         )
-        assertEquals(0.55f, museGlassTintAlphaFor(panel = true, dark = true), 0.001f)
+        assertEquals(0.10f, museGlassTintAlphaFor(panel = true, dark = true), 0.001f)
     }
 
     @Test

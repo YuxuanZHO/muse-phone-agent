@@ -2,6 +2,8 @@ package com.droidbridge.root
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -101,11 +103,17 @@ fun ReplyQuoteCard(
 ) {
     val palette = LocalMuseAppearance.current.palette
     val shape = RoundedCornerShape(10.dp)
+    // v7.1.2 step3：引用卡玻璃按压反馈（行为不变）。
+    val pressInteraction = remember { MutableInteractionSource() }
     Row(
         modifier.fillMaxWidth()
+            .museGlassPress(pressInteraction)
             .clip(shape)
             .background(palette.subText.copy(alpha = 0.10f), shape)
-            .clickable { onClick() }
+            .clickable(
+                interactionSource = pressInteraction,
+                indication = null,
+            ) { onClick() }
             .padding(horizontal = 10.dp, vertical = 7.dp)
             .testTag("chat:quote-card"),
         verticalAlignment = Alignment.CenterVertically,

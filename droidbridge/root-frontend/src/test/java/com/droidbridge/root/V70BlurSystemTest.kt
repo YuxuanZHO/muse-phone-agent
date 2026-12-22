@@ -108,11 +108,11 @@ class V70BlurSystemTest {
 
     @Test
     fun glassBlurRadius_andFrost_keepLegibilityFloor() {
-        assertEquals(22f, liquidGlassBlurRadius(0f).value, 0.0001f)
-        assertEquals(40f, liquidGlassBlurRadius(1f).value, 0.0001f)
-        assertTrue(liquidGlassBlurRadius(0.5f).value in 22f..40f)
-        assertEquals(0.62f, museGlassFrostAlpha(dark = true), 0.0001f)
-        assertEquals(0.55f, museGlassFrostAlpha(dark = false), 0.0001f)
+        assertEquals(14f, liquidGlassBlurRadius(0f).value, 0.0001f)
+        assertEquals(24f, liquidGlassBlurRadius(1f).value, 0.0001f)
+        assertTrue(liquidGlassBlurRadius(0.5f).value in 14f..24f)
+        assertEquals(0.12f, museGlassFrostAlpha(dark = true), 0.0001f)
+        assertEquals(0.30f, museGlassFrostAlpha(dark = false), 0.0001f)
         // 面板比胶囊更实（浅色 1.30×），深色钉在层级常量上。
         assertTrue(museGlassFrostAlphaFor(true, false) > museGlassFrostAlphaFor(false, false))
         assertEquals(DARK_GLASS_PANEL_TINT_ALPHA, museGlassTintAlphaFor(true, true), 0.0001f)

@@ -311,6 +311,74 @@ mod channel {
     const WORKSPACE: &str = "/sdcard/Muse工作区";
     const CHUNK_LIMIT: usize = 1024 * 1024;
 
+    // v7.1.5 1a: best-effort copy log (failures only log, never fail the upload).
+    const COPY_LOG: &str = "/data/adb/droidbridge/muse-phone-agent/chat-files-copy.log";
+    fn copy_log(msg: &str) {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(COPY_LOG)
+        {
+            let _ = writeln!(f, "[{}] {}", now_ms(), msg);
+        }
+    }
+
+    // v7.1.5 1a: audio extensions that must also land in app chat/files so the
+    // voice bar can play them (InboundVoiceImport mirrors the App-side bridge).
+    fn is_audio_name(name: &str) -> bool {
+        matches!(
+            std::path::Path::new(name)
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.to_ascii_lowercase())
+                .as_deref(),
+            Some("mp3" | "m4a" | "aac" | "wav" | "ogg" | "amr")
+        )
+    }
+
+    // v7.1.5 1a: after the final rename into 收件, copy an audio file to
+    // /data/data/com.droidbridge.root/files/chat/files/<name> (owner = chat dir
+    // owner, mode 600). Best-effort: any failure logs and returns, the inbox
+    // copy is kept untouched.
+    fn copy_audio_to_chat_files(name: &str) {
+        let chat_dir = match PathBuf::from(CHAT_FILE).parent() {
+            Some(p) => p.to_path_buf(),
+            None => return,
+        };
+        let dest_dir = chat_dir.join("files");
+        let dest = dest_dir.join(name);
+        let src = PathBuf::from(WORKSPACE).join("收件").join(name);
+        let res: std::io::Result<()> = (|| {
+            if let Ok(a) = std::fs::metadata(&src) {
+                if let Ok(b) = std::fs::metadata(&dest) {
+                    if a.len() == b.len() {
+                        return Ok(()); // already rescued
+                    }
+                }
+            }
+            std::fs::create_dir_all(&dest_dir)?;
+            std::fs::copy(&src, &dest)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o600))?;
+                if let Ok(meta) = std::fs::metadata(&chat_dir) {
+                    let file = std::fs::File::open(&dest)?;
+                    let _ = rustix::fs::fchown(
+                        &file,
+                        Some(rustix::fs::Uid::from_raw(meta.uid())),
+                        Some(rustix::fs::Gid::from_raw(meta.gid())),
+                    );
+                }
+            }
+            Ok(())
+        })();
+        if let Err(e) = res {
+            copy_log(&format!("copy {} to chat/files failed: {}", name, e));
+        }
+    }
+
     fn json(status: StatusCode, body: String) -> Response<Full<Bytes>> {
         Response::builder()
             .status(status)
@@ -599,6 +667,10 @@ mod channel {
                     Ok(size) => {
                         if is_final {
                             let _ = std::fs::rename(&part, dir.join(&name));
+                            // v7.1.5 1a: audio also lands in app chat/files (best-effort).
+                            if is_audio_name(&name) {
+                                copy_audio_to_chat_files(&name);
+                            }
                         }
                         json(StatusCode::OK, format!("{{\"size\":{size}}}"))
                     }

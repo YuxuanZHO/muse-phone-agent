@@ -60,7 +60,7 @@ import com.droidbridge.ui.common.CapabilityListItem
  * v4.1 的 3 tab 底栏（聊天/许愿机/我的）随许愿机下线一并移除：
  * 底栏色块是主界面最大的割裂源，抽屉接管全部导航。
  */
-internal const val PAGE_SLIDE_MILLIS = 300
+internal const val PAGE_SLIDE_MILLIS = 240
 
 /** Pages keep a readable line length on wide windows such as a landscape phone; the page ground fills the rest. */
 internal val READABLE_PAGE_WIDTH = 720.dp
@@ -74,7 +74,7 @@ internal val ReadableWidthDecorator = NavEntryDecorator<NavKey> { entry ->
 
 @Composable
 internal fun ReadableWidth(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Box(Modifier.widthIn(max = READABLE_PAGE_WIDTH).fillMaxHeight()) { content() }
     }
 }

@@ -1,5 +1,7 @@
 package com.droidbridge.root
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -28,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +47,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * v7.0 小任务3：主题设置页（SukiSU Ultra 截图布局）。
@@ -69,6 +75,55 @@ internal fun V70AppearanceSection(settings: ThemeSettings, modifier: Modifier = 
     // v7.0 小任务9：本地预设商店数量（真读私有目录 theme_packages/ + 内置），
     // 导入结果消息（成功/失败真实反馈，不冒充）。
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    // v7.1.1 任务D：自定义背景图选图结果反馈（成功/失败都如实显示，不冒充）。
+    var bgPickMessage by remember { mutableStateOf<String?>(null) }
+    // v7.1.1 任务D：两个 ActivityResult launcher 都定义在 V70AppearanceSection
+    // 顶层（无条件组合作用域，不在 if/对话框/循环内）——Compose 要求
+    // rememberLauncherForActivityResult 每次组合都按同一顺序调用，放在这里
+    // 可避免设置页重组或主题包卡片隐藏时注册顺序变化导致的 IllegalStateException。
+    val requestWallpaperPermission =
+        rememberWallpaperPermissionRequest { MuseWallpaperCache.invalidate() }
+    val customWallpaperPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent(),
+    ) { uri: android.net.Uri? ->
+        if (uri == null) {
+            bgPickMessage = "未选择图片"
+            return@rememberLauncherForActivityResult
+        }
+        // 回调在主线程；真实 IO（打开 content URI + 复制到私有目录）放到
+        // Dispatchers.IO，失败走 runCatching 落回提示，不崩溃。
+        coroutineScope.launch {
+            val copied = runCatching {
+                withContext(Dispatchers.IO) {
+                    val dir = context.filesDir
+                    val dest = java.io.File(dir, "custom_wallpaper.jpg")
+                    val tmp = java.io.File(dir, "custom_wallpaper.jpg.tmp")
+                    val input = context.contentResolver.openInputStream(uri)
+                        ?: error("openInputStream 返回 null")
+                    input.use { ins ->
+                        java.io.FileOutputStream(tmp).use { out -> ins.copyTo(out) }
+                    }
+                    if (tmp.length() <= 0L) error("empty image")
+                    if (dest.exists() && !dest.delete()) error("cannot replace old wallpaper")
+                    if (!tmp.renameTo(dest)) {
+                        tmp.copyTo(dest, overwrite = true)
+                        tmp.delete()
+                    }
+                    true
+                }
+            }.getOrNull() == true
+            if (copied) {
+                // 成功：切到 custom 并失效壁纸缓存（与系统壁纸路径同一失效入口）。
+                settings.updateBgSource("custom")
+                MuseWallpaperCache.invalidate()
+                bgPickMessage = "已设为自定义背景"
+            } else {
+                runCatching { java.io.File(context.filesDir, "custom_wallpaper.jpg.tmp").delete() }
+                bgPickMessage = "选图失败：图片无法读取，背景保持不变"
+            }
+        }
+    }
     var storeTick by remember { mutableStateOf(0) }
     val themeStoreCount = remember(storeTick) {
         ThemePackageStore.list(context).size + localThemePresets().size
@@ -119,18 +174,87 @@ internal fun V70AppearanceSection(settings: ThemeSettings, modifier: Modifier = 
             //（peekDrawable SecurityException/null → 开关开了却一直渐变）。
             // 开 = 先弹运行时申请；拒绝也照常持久化开关，但壁纸如实回退
             // 渐变（不假图冒充）；授权后失效缓存重读，立即出真壁纸。
-            val requestWallpaperPermission =
-                rememberWallpaperPermissionRequest { MuseWallpaperCache.invalidate() }
+            // requestWallpaperPermission 已提升到 V70AppearanceSection 顶层
+            // 无条件定义（见上），这里只调用。
             V70SwitchRow(
                 title = "使用系统桌面壁纸",
                 subtitle = "以桌面壁纸作为背景",
                 checked = settings.wallpaperBars,
                 onChecked = {
                     haptic()
-                    settings.updateWallpaperBars(it)
-                    if (it) requestWallpaperPermission()
+                    // v7.1.1 任务D：开关与 bgSource 保持同一口径——开=系统壁纸，
+                    // 关=回到流光（当前是自定义图片时不覆盖用户选择）。
+                    if (it) {
+                        settings.updateBgSource("system")
+                        requestWallpaperPermission()
+                    } else {
+                        if (settings.bgSource == "system") settings.updateBgSource("flow")
+                        else settings.updateWallpaperBars(false)
+                    }
                 },
                 tag = "v70:wallpaper-bars",
+            )
+            V70Divider()
+            // v7.1.1 任务D：背景来源三选一（流光 flow / 系统壁纸 system /
+            // 自定义图片 custom）。选中态 accent 高亮；点 system 时申请壁纸
+            // 读权限；选完立即 updateBgSource 持久化并驱动地面层切换。
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                V70BgSourceChip(
+                    label = "流光",
+                    selected = settings.bgSource == "flow",
+                    tag = "v70:bg-source-flow",
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        haptic()
+                        bgPickMessage = null
+                        settings.updateBgSource("flow")
+                    },
+                )
+                V70BgSourceChip(
+                    label = "系统壁纸",
+                    selected = settings.bgSource == "system",
+                    tag = "v70:bg-source-system",
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        haptic()
+                        bgPickMessage = null
+                        settings.updateBgSource("system")
+                        requestWallpaperPermission()
+                    },
+                )
+                V70BgSourceChip(
+                    label = "自定义图片",
+                    selected = settings.bgSource == "custom",
+                    tag = "v70:bg-source-custom",
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        haptic()
+                        bgPickMessage = null
+                        settings.updateBgSource("custom")
+                    },
+                )
+            }
+            V70Divider()
+            // v7.1.1 任务D：自定义选图行。GetContent("image/*") 选图 → IO
+            // 复制到 filesDir/custom_wallpaper.jpg → 成功切 custom + 失效缓存；
+            // 失败仅提示，不崩、不改当前背景。
+            V70ValueRow(
+                title = "自定义背景图片",
+                subtitle = bgPickMessage ?: if (settings.bgSource == "custom") {
+                    "已选自定义图片，点击可重新选择"
+                } else {
+                    "从相册选择图片作为背景"
+                },
+                value = "选择 ›",
+                tag = "v70:bg-custom-pick",
+                onClick = {
+                    bgPickMessage = null
+                    runCatching { customWallpaperPicker.launch("image/*") }
+                        .onFailure { bgPickMessage = "无法打开图片选择器" }
+                },
             )
             V70Divider()
             V70SwitchRow(
@@ -981,7 +1105,7 @@ private fun V70PhonePreview(settings: ThemeSettings, modifier: Modifier = Modifi
             }
             Spacer(Modifier.height(6.dp))
             // v7.0 小任务6 抽屉层级隔离预览：与 App 同一公式——面板挡字
-            // 遮罩 museDrawerPanelMaskAlpha（深 0.80 / 浅 0.66）+ 抽屉 scrim
+            // 遮罩 museDrawerPanelMaskAlpha（v7.1.1：深 0.45 / 浅 0.35）+ 抽屉 scrim
             // museDrawerScrimAlpha（深 0.70 / 浅 0.55）。面板左贴边（模拟
             // 抽屉 300dp 中预览比例的部分宽度），面板外是 scrim 压暗的主区。
             Row(Modifier.weight(1f).fillMaxWidth().height(30.dp)) {
@@ -1115,6 +1239,40 @@ private fun V70StatusCardPreview(settings: ThemeSettings, modifier: Modifier = M
     }
 }
 
+
+/**
+ * v7.1.1 任务D：背景来源三选一按钮（流光 / 系统壁纸 / 自定义图片）。
+ * 选中态：accent 文字 + 淡 accent 底 + accent 描边；未选：subText + 普通描边。
+ */
+@Composable
+private fun V70BgSourceChip(
+    label: String,
+    selected: Boolean,
+    tag: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val palette = LocalMuseAppearance.current.palette
+    Box(
+        modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) palette.accent.copy(alpha = 0.18f) else palette.card.copy(alpha = 0.5f))
+            .border(1.dp, if (selected) palette.accent else palette.outline, RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp)
+            .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) palette.accent else palette.subText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
 
 @Composable
 private fun V70GroupCard(title: String, content: @Composable ColumnScopeAlias.() -> Unit) {

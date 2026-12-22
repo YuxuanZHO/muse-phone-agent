@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.DrawerState
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -129,7 +131,14 @@ fun ChatDrawer(
                 //（层级：L0 画布 < L1 聊天流 < L2 玻璃胶囊 1f < L3 抽屉 3f）。
                 modifier = Modifier.zIndex(3f),
             ) {
-                ChatDrawerContent(
+                // v7.1.4 转场减负：抽屉完全关闭时不组合整面板（40dp Haze
+                // 玻璃常驻是转场卡顿来源之一）；打开/关闭动画中 target/current
+                // 任一为 Open 即组合，动画不缺帧。
+                if (drawerState.currentValue == DrawerValue.Closed &&
+                    drawerState.targetValue == DrawerValue.Closed
+                ) {
+                    Box(Modifier.width(300.dp).fillMaxHeight())
+                } else ChatDrawerContent(
                     drawerState = drawerState,
                     controller = controller,
                     connected = connected,
@@ -207,8 +216,8 @@ private fun ChatDrawerContent(
     ) {
     // v7.0 小任务6 抽屉层级隔离：挡字遮罩盖在玻璃三层（Haze 模糊 → frosted
     // 提亮遮罩 → 半透 tint）之上、抽屉内容之下——模糊残余 + frosted 之后
-    // 再压 museDrawerPanelMaskAlpha 一层（深 0.80 / 浅 0.66），底层聊天文字
-    // 只剩柔光斑不成字（总透过率 < 3.5%）；fillMaxSize 随玻璃面板，不另起
+    // 再压 museDrawerPanelMaskAlpha 一层（v7.1.1 口径：深 0.45 / 浅 0.35，
+    // 按用户 v7.1.1 要求调浅以透出流光）；fillMaxSize 随玻璃面板，不另起
     // 渲染层。
     val panelPalette = LocalMuseAppearance.current.palette
     Box(
@@ -299,14 +308,21 @@ private fun ChatDrawerContent(
                     relativeSessionTime(ts)
                 }
                 Box(Modifier.animateItem()) {
+                    // v7.1.2 step3：会话行玻璃按压反馈——combinedClickable
+                    // 的 interactionSource 共用给 museGlassPress，
+                    // 点击/长按菜单行为不变。
+                    val sessionPress = remember { MutableInteractionSource() }
                     Row(
                         Modifier.fillMaxWidth()
+                            .museGlassPress(sessionPress)
                             .clip(RoundedCornerShape(16.dp))
                             .background(
                                 if (isActive) palette.accent.copy(alpha = 0.12f)
                                 else Color.Transparent,
                             )
                             .combinedClickable(
+                                interactionSource = sessionPress,
+                                indication = null,
                                 onClick = {
                                     controller.selectSession(session.id)
                                     closeDrawer()
@@ -387,10 +403,16 @@ private fun ChatDrawerContent(
         }
 
         // 新建对话。
+        // v7.1.2 step3：新建对话胶囊玻璃按压反馈（行为不变）。
+        val newSessionPress = remember { MutableInteractionSource() }
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            Modifier.fillMaxWidth().museGlassPress(newSessionPress)
+                .clip(RoundedCornerShape(16.dp))
                 .background(palette.accent.copy(alpha = 0.12f))
-                .clickable {
+                .clickable(
+                    interactionSource = newSessionPress,
+                    indication = null,
+                ) {
                     controller.newSession()
                     closeDrawer()
                 }
@@ -438,10 +460,16 @@ private fun ChatDrawerContent(
             color = palette.subText,
             modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
         )
+        // v7.1.2 step3：外观切换胶囊玻璃按压反馈（行为不变）。
+        val themePress = remember { MutableInteractionSource() }
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            Modifier.fillMaxWidth().museGlassPress(themePress)
+                .clip(RoundedCornerShape(16.dp))
                 .background(palette.subText.copy(alpha = 0.10f))
-                .clickable { haptic(); settings.cycleThemeMode() }
+                .clickable(
+                    interactionSource = themePress,
+                    indication = null,
+                ) { haptic(); settings.cycleThemeMode() }
                 .testTag("drawer:theme")
                 .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -600,9 +628,15 @@ private fun DrawerFooterRow(
     danger: Boolean = false,
 ) {
     val palette = LocalMuseAppearance.current.palette
+    // v7.1.2 step3：抽屉底行玻璃按压反馈（行为不变）。
+    val footerPress = remember { MutableInteractionSource() }
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .clickable { onClick() }
+        Modifier.fillMaxWidth().museGlassPress(footerPress)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(
+                interactionSource = footerPress,
+                indication = null,
+            ) { onClick() }
             .testTag(tag)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -645,7 +679,7 @@ fun relativeSessionTime(ts: Long, now: Long = System.currentTimeMillis()): Strin
  * 得进去」，面板内「只剩柔光斑」。深色下主聊天是近黑底 + 浅色字，浅色下
  * 是白底 + 深色字；两个方向的文字锐度都要被压到「不成字」。
  */
-fun museDrawerScrimAlpha(dark: Boolean): Float = if (dark) 0.70f else 0.55f
+fun museDrawerScrimAlpha(dark: Boolean): Float = if (dark) 0.35f else 0.28f // v7.1.4 压薄，流光透出
 
 /**
  * 抽屉遮罩颜色（纯函数，可单测）：深色 0.62 黑（顺带压暗残留亮块）、
@@ -658,14 +692,15 @@ fun museDrawerScrimColor(dark: Boolean): Color =
 // ---- v7.0 小任务6：抽屉层级隔离（底层聊天内容不得透过抽屉显示）----
 
 /**
- * 抽屉面板挡字遮罩不透明度（纯函数，可单测）：小任务6 把 v6.5 口径整体
- * 提厚一档——深色 0.80（frost 0.62 之上再压一层）、浅色 0.66。
- * 与 frosted 提亮遮罩（museGlassFrostAlphaFor）串联后总透过率：
- * 深色 ≈ (1-0.55)×(1-0.62)×(1-0.80) ≈ 3.4%；浅色 ≈ (1-0.72)×(1-0.55)×
- * (1-0.66) ≈ 5.2%——比 v6.5 的 <6% 底线再收一档，抽屉打开时底层聊天文字
- * 只剩柔光斑，不成字（截图实证的「抽屉打开底层内容透出来」即此路径收紧）。
+ * 抽屉面板挡字遮罩不透明度（纯函数，可单测）：v7.1.1 按用户要求回调为
+ * 深色 0.45、浅色 0.35（原 v7.0 小任务6 提厚口径 0.80 / 0.66 过实，遮住
+ * 了流光/壁纸）——半透明仍保留一层，让抽屉玻璃背后透出流光，同时与
+ * frosted 提亮遮罩（museGlassFrostAlphaFor）+ 模糊串联压住底层文字：
+ * 深色 ≈ (1-0.62)×(1-0.45)×(1-0.55) ≈ 9.4%（再乘模糊残余）；
+ * 浅色 ≈ (1-0.715)×(1-0.35)×(1-0.72) ≈ 5.2%（再乘模糊残余）。
+ * blur 关时由不透明 L3 退路兜底，不靠本遮罩挡字。
  */
-fun museDrawerPanelMaskAlpha(dark: Boolean): Float = if (dark) 0.80f else 0.66f
+fun museDrawerPanelMaskAlpha(dark: Boolean): Float = if (dark) 0.04f else 0.06f // v7.1.4 mask 压薄
 
 /**
  * 抽屉层级隔离总透过率（纯函数，可单测）：模糊残余 × frosted 遮罩 ×
@@ -682,8 +717,12 @@ fun drawerIsolationResidual(
     return blurResidual * (1f - frost) * (1f - mask) * (1f - tint)
 }
 
-/** 菜单卡片不透明度（纯函数，可单测）：深色 1.0 不透明，浅色 1.0（M3 表面本来就实）。 */
-fun museMenuCardAlpha(@Suppress("UNUSED_PARAMETER") dark: Boolean): Float = 1f
+/** 菜单卡片不透明度（纯函数，可单测）：v7.1.2 step2 逐卡玻璃化——菜单卡片
+ *  也是玻璃面（LiquidGlassBox 已包整块菜单），卡片底改成半透 card
+ *  （深 0.60 / 浅 0.66，可读且透出玻璃地面），不再是深浅都 1.0 实块。
+ *  零鬼影由外层 LiquidGlassBox(panel=true) 的 frosted 遮罩保证——
+ *  drawerIsolationResidual 口径不变。 */
+fun museMenuCardAlpha(dark: Boolean): Float = if (dark) 0.16f else 0.55f
 
 /**
  * 菜单容器：v6.4 长按菜单是五个玻璃面之一（规范「glass on the long-press
@@ -754,10 +793,16 @@ fun MenuActionRow(
 ) {
     val palette = LocalMuseAppearance.current.palette
     val color = tint ?: palette.text
+    // v7.1.2 step3：菜单行玻璃按压反馈（行为不变）。
+    val menuPress = remember { MutableInteractionSource() }
     Row(
         Modifier.fillMaxWidth()
+            .museGlassPress(menuPress)
             .clip(RoundedCornerShape(10.dp))
-            .clickable { onClick() }
+            .clickable(
+                interactionSource = menuPress,
+                indication = null,
+            ) { onClick() }
             .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

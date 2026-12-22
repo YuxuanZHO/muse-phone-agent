@@ -75,8 +75,13 @@ internal fun GroupedSettingsPage(
     open: (androidx.navigation3.runtime.NavKey) -> Unit,
 ) {
     val context = LocalContext.current
+    // v7.1.2 step3：设置流挂 hazeSource——设置页顶栏胶囊（MuseTopBar →
+    // LiquidGlassBox）的 backdrop 模糊现在采到滚过的设置行本体，
+    // 与聊天页同一套「条下内容实时采样」口径。
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).museBounceOverscroll(),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)
+            .museHazeSource()
+            .museBounceOverscroll(),
         contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {

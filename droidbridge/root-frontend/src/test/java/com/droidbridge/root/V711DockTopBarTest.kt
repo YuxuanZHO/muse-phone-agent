@@ -56,7 +56,7 @@ class V711DockTopBarTest {
             }
         }
         assertEquals(56f, statusBarBlurBarHeightDp(), 0.0001f)
-        assertEquals(22f, statusBarBlurRadiusDp(), 0.0001f)
+        assertEquals(14f, statusBarBlurRadiusDp(), 0.0001f)
         assertTrue(statusBarBlurAllowed(hazeBars = true, navBarBlur = true))
         assertFalse(statusBarBlurAllowed(hazeBars = false, navBarBlur = false))
     }

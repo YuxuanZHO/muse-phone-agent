@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -16,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -101,7 +101,7 @@ fun RootUi(viewModel: RootViewModel, graph: AppGraph) {
 @Composable
 private fun LoadingRoute() {
     val loading = stringResource(R.string.state_loading)
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(Color.Transparent), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(Modifier.semantics { contentDescription = loading })
     }
 }
@@ -132,7 +132,16 @@ private fun NavigationRoot(state: RootUiState, viewModel: RootViewModel, graph: 
         keyboard?.hide()
         navigate(destination)
     }
-    val rows = RootCapabilities.project(state.clientState, state.daemon, BuildConfig.VERSION_CODE.toLong())
+    // v7.1.2 step3（页面切换卡顿根因）：rows 原先每次重组都重新 buildList
+    // 投影一份新 List——RootUi 是导航根，重组本身很频繁（state.collectAsState、
+    // backStack 变化、聊天 Controller 状态、维护分支都走这里），投影出不相等
+    // 的 List 会向下传染：Main entry 的 checking 判断、Settings entry 的
+    // settingsAttention 过滤、CapabilitiesScreen 参数全部跟着重建。memo 到
+    // 三个真实输入上（与 RootCapabilities.project 的实现口径一致），返回
+    // 同一实例，NavDisplay 内容 lambda 不再被无谓的下游重建拖住过渡帧。
+    val rows = remember(state.clientState, state.daemon, BuildConfig.VERSION_CODE.toLong()) {
+        RootCapabilities.project(state.clientState, state.daemon, BuildConfig.VERSION_CODE.toLong())
+    }
     val capabilityAction: (CapabilityAction) -> Unit = { action ->
         when (action) {
             CapabilityAction.Diagnostics -> navigate(Diagnostics)

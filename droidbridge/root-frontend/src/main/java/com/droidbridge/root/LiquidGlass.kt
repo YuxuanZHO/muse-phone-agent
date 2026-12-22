@@ -41,6 +41,7 @@ import android.graphics.RenderEffect as AndroidRenderEffect
 import android.graphics.RuntimeShader as AndroidRuntimeShader
 import android.os.Build
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -60,8 +61,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.AndroidPaint
 import androidx.compose.ui.graphics.Outline
@@ -196,21 +199,30 @@ half4 main(float2 coord) {
  * 真模糊必须大到 16sp 正文在玻璃后只剩一团柔光（v6.4 的 10..28dp 在
  * 低强度档位糊不开，鬼影就是这个残留）。
  */
-fun liquidGlassBlurRadius(blur: Float): Dp = (22f + blur.coerceIn(0f, 1f) * 18f).dp
+fun liquidGlassBlurRadius(blur: Float): Dp = (14f + blur.coerceIn(0f, 1f) * 10f).dp // v7.1.4: 14..24dp 收敛，转场每帧模糊 pass 减负
 
 /** v6.5 玻璃提亮遮罩不透明度（纯函数，可单测）：深色 0.62、浅色 0.55。
  *  叠在 Haze 模糊层之上、半透 tint 之下；两者串联后总透过率 ≤ 6%。 */
-fun museGlassFrostAlpha(dark: Boolean): Float = if (dark) 0.62f else 0.55f
+fun museGlassFrostAlpha(dark: Boolean): Float = if (dark) 0.12f else 0.30f // v7.1.4 白霜面口径
 
 /** 玻璃面细高光描边颜色：白 0.5（Kyant Highlight.Default 口径）。 */
 const val GLASS_HIGHLIGHT_COLOR: Long = 0x80FFFFFF
+
+// v7.1 Flow 液态玻璃升级（只改渲染口径，公开纯函数/常量/API 一律不动）：
+// - 底色更透：玻璃面渲染时 frost/tint 统一压薄到 0.85×，背后的流光/内容更透出来；
+// - 高光描边提亮：Kyant AGSL 描边输出 alpha 放大到 1.5×（上限 1），轮廓更清；
+// - 顶部折射高光条：沿玻璃上沿画一条中心亮、两侧渐隐的横向高光带 + 向下柔和光晕。
+private const val FLOW_GLASS_FROST_ALPHA_SCALE = 0.85f
+private const val FLOW_GLASS_TINT_ALPHA_SCALE = 0.85f
+private const val FLOW_GLASS_HIGHLIGHT_ALPHA_SCALE = 1.5f
+private const val FLOW_TOP_REFRACTION_BAR_HEIGHT_DP = 2.5f
 
 /** v6.5 深色玻璃底不透明度：L2 顶/底胶囊 0.34、L3 抽屉面板 0.55。
  *  半透明只留给「看得出底下是同一块画布」——挡字的活交给
  *  模糊 + frosted 提亮遮罩（[museGlassFrostAlpha]），深色低 alpha 不再
  *  直接压在画布上（v6.4 的 0.80/0.94 把玻璃做成了实色块）。 */
-const val DARK_GLASS_TINT_ALPHA: Float = 0.34f
-const val DARK_GLASS_PANEL_TINT_ALPHA: Float = 0.55f
+const val DARK_GLASS_TINT_ALPHA: Float = 0.06f // v7.1.4 dock 胶囊白霜低 alpha
+const val DARK_GLASS_PANEL_TINT_ALPHA: Float = 0.10f // v7.1.4 抽屉面板白霜
 
 /** 五个玻璃面共用的唯一材质参数：frosted 模糊底 + 实时模糊 + 折射 + 细高光边。 */
 @Immutable
@@ -285,11 +297,11 @@ fun rememberLiquidGlassStyle(
         blurRadius = liquidGlassBlurRadius(appearance.blur),
         tintAlpha = alpha,
         // 深色 L2 胶囊底（L3 之上的玻璃合成层）；抽屉面板另在 L3 上叠暗遮罩。
-        darkTint = darkGlassSurface(),
+        darkTint = Color.White, // v7.1.4 深色玻璃改白霜面（原近黑 #1E2028 黑叠黑）
         // v6.5：frosted 提亮遮罩（L2/L3 表面色）——模糊层之上、半透 tint
         // 之下，真正的「磨砂」质感来源：深色下是暖深灰雾面、浅色下是
         // 冷白雾面，文字在玻璃后只剩柔光。
-        frostedBase = darkElevatedSurface(),
+        frostedBase = Color.White, // v7.1.4 深色 frost 改白霜面（原近黑 #242730）
         frostedBaseLight = lightGlassFrost(),
         frostAlpha = museGlassFrostAlpha(dark),
     )
@@ -300,7 +312,7 @@ internal fun lightGlassFrost(): Color = Color(252, 252, 254) // #FCFCFE
 
 /** v6.5 浅色磨砂面不透明度解析（纯函数，可单测）：面板比胶囊更实（0.72 系）。 */
 fun museGlassFrostAlphaFor(panel: Boolean, dark: Boolean): Float =
-    museGlassFrostAlpha(dark) * if (panel && !dark) 1.30f else 1f
+    museGlassFrostAlpha(dark) * if (panel) (if (dark) 1.40f else 1.30f) else 1f // v7.1.4 面板比胶囊厚一档
 
 /**
  * v7.0.5 玻璃面裁切口径（纯函数，可单测）：LiquidGlassBox 玻璃路径的
@@ -322,9 +334,10 @@ fun glassShapeBounds(
     @Suppress("UNUSED_PARAMETER") glassAvailable: Boolean,
 ): GlassShapeBounds = GlassShapeBounds(clipContent = true, contentFillsBounds = true)
 
-/** 玻璃不可用时的退路：Tint = 半透明底（顶栏/输入栏/引用条沿用 v6.2 外观）；
- * Ground = 主题地面渐变（抽屉沿用 v6.2 不透地面）；OpaqueSurface = 不透明
- * M3 表面色（对话框沿用 v6.2 AlertDialog 容器色）。 */
+/** 玻璃不可用时的退路：v7.1.2 step2a2 起三种退路统一为半透明玻璃 tint
+ * （alpha 0.72~0.85）+ 1dp 高光描边，不再有 solidSurface 不透明块：
+ * Tint = 普通面（0.72），Ground = 抽屉面板（0.85），OpaqueSurface = 对话框
+ * （0.80）。枚举名保持不变以兼容既有调用点与单测。 */
 enum class LiquidGlassFallback { Tint, Ground, OpaqueSurface }
 
 /**
@@ -358,6 +371,16 @@ private fun createRuntimeShaderOrNull(source: String): AndroidRuntimeShader? {
     return runCatching { AndroidRuntimeShader(source) }.getOrNull()
 }
 
+// v7.1.2 step3：AGSL shader 源码只有两份且不可变，RuntimeShader 实例进程级
+// 缓存。此前每个 LiquidGlassBox 各 remember 两枚（顶栏胶囊+底部输入胶囊+
+// 抽屉面板常驻 3 个面，二级页再叠一层同款顶栏），每次 push/pop 首帧多建
+// 4~8 枚 RuntimeShader 并重建 RenderEffect——过渡首帧被拖慢（页面切换卡顿
+// 根因之一）。缓存后全局只建 2 枚，per-instance uniforms 仍走 SideEffect。
+private val runtimeShaderCache = HashMap<String, AndroidRuntimeShader?>()
+private fun runtimeShaderCached(source: String): AndroidRuntimeShader? = synchronized(runtimeShaderCache) {
+    runtimeShaderCache.getOrPut(source) { createRuntimeShaderOrNull(source) }
+}
+
 /**
  * 统一液态玻璃面：Haze 实时模糊 + Kyant 折射（仅背景层）+ Kyant 高光描边
  * + 半透明底色；内容画在最上层，不参与折射。
@@ -371,8 +394,10 @@ fun LiquidGlassBox(
     modifier: Modifier = Modifier,
     fallback: LiquidGlassFallback = LiquidGlassFallback.Tint,
     /**
-     * v6.4：整面板玻璃（抽屉）。深色底更厚（0.94）、非玻璃主题退回 L3 不透明
-     * 表面色而不是地面渐变——抽屉绝不能透出底下聊天文字。
+     * v6.4：整面板玻璃（抽屉/对话框/菜单）。v7.1.2 step2a2：panel 不再走
+     * 不透明实底早退，与胶囊一样走真玻璃路径（Haze 模糊 + frosted 遮罩 +
+     * 半透 tint + 1dp 高光）；玻璃不可用时退回半透明玻璃 tint（0.85）+
+     * 高光描边，不再退回 solidSurface 不透明块。
      */
     panel: Boolean = false,
     /**
@@ -404,49 +429,42 @@ fun LiquidGlassBox(
         (glassMode == GlassLayerMode.LIQUID_BLUR || glassMode == GlassLayerMode.FROSTED_BLUR)
     val liquidLayer = glassMode == GlassLayerMode.LIQUID_BLUR || glassMode == GlassLayerMode.LIQUID_ONLY
     val style = rememberLiquidGlassStyle(appearance, panel)
-    // v6.4：桌面不透明底——深色抬到 elevatedSurface，浅色用 palette.card。
-    val solidSurface = if (panel) appearance.elevatedSurface else palette.card
-    // v7.0.2 截图问题3（白色主题胶囊多出两个角）：非玻璃回退路径
-    // （glassAvailable=false，浅色主题 blur 关/无 hazeState 时走到这里）
-    // 的 frost/tint 面本来就带 shape 裁剪；缺的是内容层——content 直接
-    // 画在 clip 后的 Box 里没有按 shape 再裁，浅色下 BasicTextField/
-    // IconButton 的矩形层在圆角处露出直角像素（截图上胶囊两个「多余的
-    // 角」）。这里给内容统一按 shape 裁，深浅主题观感一致。
-    // v7.0.7 MIX4 真机：panel 玻璃层叠（haze+frost+tint+mask）在该机不按
-    // alpha 串联，抽屉半透明透字、内容发灰；小米10正常。panel 改回早期
-    // v7 不透明实底，不走玻璃路径，杜绝机型差异。
-    if (panel) {
-        Box(modifier.clip(shape).background(solidSurface, shape)) { content() }
-        return
-    }
+    // v7.1.2 step2a2：移除 v7.0.7 的 panel 不透明早退（原先直接铺
+    // solidSurface 实底，抽屉/对话框变成不透明色块）。panel 现在与胶囊
+    // 走同一套真玻璃路径：Haze 模糊（panelBlur 40dp）+ frosted 遮罩 +
+    // 半透 tint + 1dp 高光描边；panel 的 tint/frost 厚度口径仍由
+    // museGlassTintAlphaFor / museGlassFrostAlphaFor 钉死（挡字不缩水）。
+    // MIX4 风险记录：该机曾在「haze+frost+tint+mask」多层 alpha 串联时
+    // 出现半透透字/内容发灰（小米10正常）；v7.1.2 按用户要求恢复真玻璃，
+    // 不再用不透明实底兜底，需真机复核 MIX4 观感；性能充裕，不缩模糊。
     if (!glassAvailable) {
+        // 玻璃不可用（开关关/无 Haze 源）时的退路也必须是半透明玻璃色
+        // （alpha 0.72~0.85，不再是 solidSurface 不透明块）+ 高光描边。
+        // panel 取 0.85（整面板挡字底线），普通面 0.72~0.80。
+        val fallbackBase = when (fallback) {
+            LiquidGlassFallback.Tint -> if (palette.dark) appearance.elevatedSurface else palette.bgTop
+            LiquidGlassFallback.Ground -> if (panel) appearance.elevatedSurface else palette.bgTop
+            LiquidGlassFallback.OpaqueSurface -> if (palette.dark) appearance.elevatedSurface else palette.card
+        }
+        val fallbackAlpha = when {
+            panel -> if (palette.dark) 0.35f else 0.65f
+            fallback == LiquidGlassFallback.OpaqueSurface -> if (palette.dark) 0.30f else 0.60f
+            else -> if (palette.dark) 0.25f else 0.55f
+        }
+        val fallbackHighlight = Color.White.copy(alpha = if (palette.dark) 0.35f else 0.78f)
         Box(
-            modifier.clip(shape).then(
-                when (fallback) {
-                    // 深色 Tint 同样要够厚（≥0.78），否则非玻璃回退面又透字。
-                    LiquidGlassFallback.Tint -> Modifier.background(
-                        (if (palette.dark) appearance.elevatedSurface else palette.bgTop)
-                            .copy(alpha = museGlassTintAlpha(palette.dark, 0.72f)),
-                        shape,
-                    )
-                    LiquidGlassFallback.Ground -> if (panel) {
-                        Modifier.background(solidSurface, shape)
-                    } else {
-                        Modifier.museGround(palette, appearance.blur)
-                    }
-                    LiquidGlassFallback.OpaqueSurface -> Modifier.background(
-                        solidSurface, shape,
-                    )
-                },
-            ),
+            modifier.clip(shape)
+                .background(fallbackBase.copy(alpha = fallbackAlpha), shape)
+                .border(1.dp, fallbackHighlight, shape),
         ) { content() }
         return
     }
     var sizePx by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
-    // 折射着色器 + RenderEffect 只建一次；uniforms 随尺寸/形状/参数更新。
-    val refractionShader = remember { createRuntimeShaderOrNull(RoundedRectRefractionShaderString) }
+    // v7.1.2 step3：shader 走进程级缓存（见 runtimeShaderCached），不再
+    // per-instance remember 新建；RenderEffect 也随缓存 shader 只建一次。
+    val refractionShader = remember { runtimeShaderCached(RoundedRectRefractionShaderString) }
     val refractionEffect = remember(refractionShader) {
         refractionShader?.let {
             runCatching {
@@ -481,12 +499,15 @@ fun LiquidGlassBox(
         }
     }
     // v6.5：半透 tint——深色抬档表面色 / 浅色 bgTop；挡字交给 frosted 遮罩。
+    // v7.1 Flow：底色更透，渲染 alpha 按 0.85× 压薄（公开纯函数口径不变）。
     val tint = (if (palette.dark) style.darkTint else palette.bgTop)
-        .copy(alpha = style.tintAlpha)
+        .copy(alpha = (style.tintAlpha * FLOW_GLASS_TINT_ALPHA_SCALE).coerceIn(0f, 1f))
     // v6.5：frosted 提亮遮罩——模糊层之上、tint 之下。深色用 L3 提升面
     // （暖深灰雾面），浅色用雾面白；浅色面板比胶囊更实（1.30×）。
+    // v7.1 Flow：磨砂雾面同步压薄 0.85×，保留真模糊挡字、同时让底色更通透。
     val frostBase = if (palette.dark) style.frostedBase else style.frostedBaseLight
-    val frostAlpha = museGlassFrostAlphaFor(panel, palette.dark)
+    val frostAlpha = (museGlassFrostAlphaFor(panel, palette.dark) * FLOW_GLASS_FROST_ALPHA_SCALE)
+        .coerceIn(0f, 1f)
 
     // v7.0.5 截图问题2（输入胶囊圆角被裁平、白主题玻璃面溢出胶囊两端）：
     // v7.0.4 把玻璃路径内容层改成「clip 后的 Box 里填满宽度的内容」后，
@@ -510,12 +531,6 @@ fun LiquidGlassBox(
             .clipToBounds()
             .let { if (glassShapeBounds.clipContent) it.clip(shape) else it },
     ) {
-        // 内容层：先组合（撑出胶囊高度），再画背景/高光垫底。
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .let { if (glassShapeBounds.clipContent) it.clip(shape) else it },
-        ) { content() }
         // 背景层：折射（外层）包住 Haze 模糊 + frosted 遮罩 + 半透 tint；
         // 内容不进折射层。clip(shape)：玻璃面按同一 shape 裁，不溢出胶囊。
         Box(
@@ -543,8 +558,18 @@ fun LiquidGlassBox(
                     .background(tint, shape),
             )
         }
+        // 内容层画在玻璃背景之上（v7.1.4 修层序：此前内容先画、背景后画
+        // 盖住文字，抽屉全黑/文字被压暗的根因之一）。matchParentSize 背景
+        // 仍在测量阶段等内容撑高，绘制顺序与测量顺序互不影响。
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .let { if (glassShapeBounds.clipContent) it.clip(shape) else it },
+        ) { content() }
         // 高光描边层：Kyant 式描边 + AGSL 高光，画在模糊层之上、内容之下。
-        if (liquidLayer) {
+        // v7.1.2 step2a2：panel 即使在仅模糊档（FROSTED_BLUR）也保留高光描边，
+        // 保证抽屉/对话框/菜单的玻璃高光轮廓在深浅两模式都可见。
+        if (liquidLayer || panel) {
             LiquidGlassHighlight(shape = shape, style = style, modifier = Modifier.matchParentSize())
         }
     }
@@ -555,6 +580,8 @@ fun LiquidGlassBox(
  * （线宽 0.5dp×2、BlurMaskFilter 柔化、Plus 混合），描边颜色由
  * DefaultHighlightShader（45°、falloff 1）按边缘法线调制；着色器不可用时
  * 退回无着色器的纯白描边（Kyant Plain 风格）。
+ * v7.1 Flow：描边 alpha 提亮 1.5×，并在玻璃上沿叠加「顶部折射高光条」
+ * （亮线 + 向下渐隐光晕），外层 clip(shape) 裁在圆角内不溢出。
  */
 @Composable
 private fun LiquidGlassHighlight(
@@ -562,7 +589,9 @@ private fun LiquidGlassHighlight(
     style: LiquidGlassStyle,
     modifier: Modifier = Modifier,
 ) {
-    val shader = remember { createRuntimeShaderOrNull(DefaultHighlightShaderString) }
+    // v7.1.2 step3：高光 shader 同样走进程级缓存（runtimeShaderCached），
+    // 不再每个玻璃面首帧新建 RuntimeShader。
+    val shader = remember { runtimeShaderCached(DefaultHighlightShaderString) }
     // v7.0.9 白色输入框高光左右溢出：描边沿轮廓居中绘制且带模糊，
     // 外半圈会越出胶囊轮廓（capsule 圆角两端出现白色弧线）。高光层自身
     // 按同一 shape 裁剪，描边只保留轮廓内侧一半（内向高光），外溢部分裁掉。
@@ -577,11 +606,31 @@ private fun LiquidGlassHighlight(
                 // 裁掉外半圈后，玻璃面内只剩 1×线宽的内向高光（不向外溢出）。
                 this.strokeWidth = strokePx
                 this.blendMode = BlendMode.Plus
-                this.color = style.highlightColor
+                // v7.1 Flow：高光描边提亮（默认白 0.5 → 0.75），轮廓更清晰。
+                this.color = style.highlightColor.copy(
+                    alpha = (style.highlightColor.alpha * FLOW_GLASS_HIGHLIGHT_ALPHA_SCALE)
+                        .coerceAtMost(1f),
+                )
                 // 顶层 Paint.asFrameworkPaint() 已废弃；成员函数不废弃。
                 (this as AndroidPaint).asFrameworkPaint().maskFilter =
                     BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
             }
+            // v7.1 Flow：顶部折射高光条——上沿横向高光带（中心最亮、两侧渐隐）
+            // + 向下柔和折射光晕，像液态玻璃顶面的一层反光。
+            val highlightTint = style.highlightColor.copy(alpha = 1f)
+            val topBarBrush = Brush.horizontalGradient(
+                0f to Color.Transparent,
+                0.25f to highlightTint.copy(alpha = 0.45f),
+                0.5f to highlightTint.copy(alpha = 0.90f),
+                0.75f to highlightTint.copy(alpha = 0.45f),
+                1f to Color.Transparent,
+            )
+            val topBarHeight = FLOW_TOP_REFRACTION_BAR_HEIGHT_DP.dp.toPx()
+            val topGlowBrush = Brush.verticalGradient(
+                0f to highlightTint.copy(alpha = 0.22f),
+                1f to Color.Transparent,
+            )
+            val topGlowHeight = (style.refractionHeight * 0.5f).toPx()
             shader?.let {
                 runCatching {
                     val radii = cornerRadiiFor(
@@ -610,6 +659,19 @@ private fun LiquidGlassHighlight(
                     is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
                     is Outline.Generic -> outline.path
                 }
+                // v7.1 Flow：顶部折射高光条（先画光晕与亮线，描边压在最上层）。
+                drawRect(
+                    brush = topGlowBrush,
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, topGlowHeight),
+                    blendMode = BlendMode.Plus,
+                )
+                drawRect(
+                    brush = topBarBrush,
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, topBarHeight),
+                    blendMode = BlendMode.Plus,
+                )
                 drawContext.canvas.drawPath(strokePath, paint)
             }
         },

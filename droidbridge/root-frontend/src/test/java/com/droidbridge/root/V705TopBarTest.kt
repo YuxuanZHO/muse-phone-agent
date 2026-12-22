@@ -49,6 +49,6 @@ class V705TopBarTest {
         assertTrue(geo.topMarginDp == 6f)
         assertTrue(geo.cornerRadiusDp == 28f)
         assertTrue(statusBarBlurBarHeightDp() == 56f)
-        assertTrue(statusBarBlurRadiusDp() == 22f)
+        assertTrue(statusBarBlurRadiusDp() == 14f)
     }
 }

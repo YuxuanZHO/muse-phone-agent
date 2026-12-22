@@ -663,7 +663,8 @@ fun KeyPoolDiagnosticsSection(
         modifier
             .shadow(1.dp, shape, clip = false)
             .clip(shape)
-            .background(palette.card.copy(alpha = palette.cardAlpha), shape),
+            // v7.1.2 step3：卡片底色走公共玻璃口径 museCardFillAlphaV70，不再直接用 palette.cardAlpha。
+.background(palette.card.copy(alpha = museCardFillAlphaV70(palette.dark, palette.cardAlpha, 0.6f, palette.glass, 1f)), shape),
     ) {
         Column(
             Modifier.fillMaxWidth().padding(16.dp),

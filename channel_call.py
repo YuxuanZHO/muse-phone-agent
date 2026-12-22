@@ -13,7 +13,22 @@ Usage:
       Returns as soon as a message with ts > since exists.
   channel_call.py send --from muse --via direct --text "..."
       Append one text message; prints {"sent":true,"id":...}.
-  channel_call.py send-json   (message object JSON on stdin)
+  channel_call.py send --file <local_audio_path> [--file-name <name>] ...
+      v7.1.2 step4: voice message. Uploads the local audio file to the
+      phone via the daemon's existing POST /files/upload chunk endpoint
+      (same loopback listener/port/token as /channel/send, no new
+      external connection), landing it in /sdcard/Muse工作区/收件/<name>,
+      then appends the chat message object with type="voice" and
+      file=<name>. The App-side inbound bridge (PrivateChannelStore
+      importInboundVoiceFile) copies it into chat/files/ so the voice
+      bar plays it. Without --file, text-only send is unchanged.
+  channel_call.py set-alarm --at 'YYYY-MM-DD HH:MM' --label <label>
+  channel_call.py set-alarm --in-minutes N --label <label>
+      v7.1.5 2d: alarm message. Sends type="alarm" with fixed-format text
+      "[alarm ts_ms=<millis> label=<label>]" (millis = absolute target time)
+      plus a human-readable hint appended. Exactly one of --at / --in-minutes
+      is required. The App side parses this text to register the alarm.
+   channel_call.py send-json   (message object JSON on stdin)
 
 Config (url + token) lives in ~/.config/droidbridge/mcp.json (600);
 the token only ever travels in a 0600 curl config file, never argv/logs.
@@ -28,6 +43,59 @@ import sys
 import tempfile
 import time
 import urllib.parse
+
+
+def http_file_upload(base, auth, name, path, max_time=120):
+    """v7.1.2 step4: chunked POST /files/upload (<=1MiB chunks, resumable).
+
+    Same daemon/port/token as /channel/send (the tunnel sidecar carries
+    it unchanged) — this is the existing private-channel file mechanism,
+    no new external connection. Returns final size or None on failure.
+    """
+    size = os.path.getsize(path)
+    offset = 0
+    with open(path, 'rb') as f:
+        while offset < size or offset == 0:
+            f.seek(offset)
+            chunk = f.read(1024 * 1024)
+            final = offset + len(chunk) >= size
+            cmd = ['curl', '-s', '--connect-timeout', '8',
+                   '--max-time', str(max_time), '-X', 'POST',
+                   '-H', 'Content-Type: application/octet-stream',
+                   '-H', 'X-File-Name: %s' % urllib.parse.quote(name),
+                   '-H', 'X-Chunk-Offset: %d' % offset,
+                   '-H', 'X-Final: %d' % (1 if final else 0),
+                   '--data-binary', '@-']
+            # Reuse http()'s curl-config auth handling by inlining headers
+            # below via a temp config, identical to http().
+            fd, curlcfg = tempfile.mkstemp(prefix='droidbridge-curlcfg-')
+            try:
+                os.fchmod(fd, 0o600)
+                with os.fdopen(fd, 'w') as f2:
+                    f2.write('header = "Authorization: %s"\n' % auth)
+                cmd += ['-K', curlcfg, base + '/files/upload']
+                proxy_env = os.environ.get('HTTPS_PROXY') or os.environ.get('https_proxy')
+                if proxy_env:
+                    cmd += ['--proxy', proxy_env.rsplit(':', 1)[0] + ':3130']
+                r = subprocess.run(cmd, input=chunk, capture_output=True, text=False)
+            finally:
+                try:
+                    os.unlink(curlcfg)
+                except OSError:
+                    pass
+            if r.returncode != 0:
+                return None
+            try:
+                uploaded = json.loads(r.stdout.decode()).get('size', 0)
+            except Exception:
+                return None
+            if uploaded <= offset:
+                # No progress (daemon rejected the chunk): fail, no loop.
+                return None
+            offset = uploaded
+            if final:
+                return uploaded
+    return offset
 
 
 def load_config():
@@ -91,9 +159,27 @@ def main():
     p_send = sub.add_parser('send')
     p_send.add_argument('--from', dest='sender', default='muse')
     p_send.add_argument('--via', default='')
-    p_send.add_argument('--text', required=True)
-    p_send.add_argument('--type', default='text')
+    p_send.add_argument('--text', default='')
+    p_send.add_argument('--type', default='')
+    p_send.add_argument('--file', dest='file_path', default='',
+                        help='local audio file to send as a voice message '
+                             '(v7.1.2 step4; uploads via /files/upload)')
+    p_send.add_argument('--file-name', dest='file_name', default='',
+                        help='remote name (default: basename of --file)')
     sub.add_parser('send-json')
+    p_alarm = sub.add_parser(
+        'set-alarm',
+        help='send a type=alarm message: text is the fixed format '
+             '[alarm ts_ms=<millis> label=<label>] (+ readable hint)')
+    group = p_alarm.add_mutually_exclusive_group(required=True)
+    group.add_argument('--at', metavar="'YYYY-MM-DD HH:MM'",
+                       help='absolute local time, e.g. --at "2026-12-25 07:30"')
+    group.add_argument('--in-minutes', dest='in_minutes', type=int, metavar='N',
+                       help='alarm N minutes from now')
+    p_alarm.add_argument('--label', default='',
+                         help='short alarm label (goes into ts_ms/label text)')
+    p_alarm.add_argument('--from', dest='sender', default='muse')
+    p_alarm.add_argument('--via', default='')
     args = parser.parse_args()
 
     base, auth = load_config()
@@ -118,9 +204,48 @@ def main():
             return 2
     else:
         ts = int(time.time() * 1000)
-        msg = {'id': '%s-%d-%d' % (args.sender, ts, os.getpid()),
-               'from': args.sender, 'type': args.type, 'text': args.text,
-               'file': '', 'size': 0, 'ts': ts, 'via': args.via}
+        if args.cmd == 'set-alarm':
+            # v7.1.5 2d：闹钟消息。text 固定格式 [alarm ts_ms=<毫秒> label=<label>]，
+            # App 侧聊天刷新路径扫描 alarm 消息注册系统闹钟。
+            if args.at:
+                try:
+                    target = time.mktime(time.strptime(args.at, '%Y-%m-%d %H:%M'))
+                except ValueError:
+                    print("set-alarm: --at must be 'YYYY-MM-DD HH:MM', got %r"
+                          % args.at, file=sys.stderr)
+                    return 2
+            else:
+                target = time.time() + args.in_minutes * 60
+            ts_ms = int(target * 1000)
+            when = time.strftime('%Y-%m-%d %H:%M', time.localtime(target))
+            # App parseAlarmText 要求 text 以 ] 结尾（2026-12-21 真机实测：
+            # 后缀可读提示会让解析失败、闹钟不注册），只发固定格式。
+            text = '[alarm ts_ms=%d label=%s]' % (ts_ms, args.label)
+            msg = {'id': '%s-%d-%d' % (args.sender, ts, os.getpid()),
+                   'from': args.sender, 'type': 'alarm', 'text': text,
+                   'file': '', 'size': 0, 'ts': ts, 'via': args.via}
+        elif args.file_path:
+            # v7.1.2 step4：语音消息 —— 先走既有 /files/upload 分块上传把音频
+            # 落到手机 /sdcard/Muse工作区/收件/<name>（同 daemon/端口/token，
+            # 不新开对外连接），再追加 type="voice" 消息（file=<name>）。
+            # App 侧 importInboundVoiceFile 会把收件文件拷进 chat/files/ 后
+            # 语音条才能播放。上传失败直接退出非零，不留 file 指向空文件的
+            # 假语音消息。
+            if not args.text:
+                args.text = '语音消息'
+            remote_name = args.file_name or os.path.basename(args.file_path)
+            remote_name = remote_name.replace('/', '_').replace('\\', '_') or 'voice.ogg'
+            size = http_file_upload(base, auth, remote_name, args.file_path)
+            if size is None:
+                print('send --file: /files/upload failed', file=sys.stderr)
+                return 1
+            msg = {'id': '%s-%d-%d' % (args.sender, ts, os.getpid()),
+                   'from': args.sender, 'type': 'voice', 'text': args.text,
+                   'file': remote_name, 'size': size, 'ts': ts, 'via': args.via}
+        else:
+            msg = {'id': '%s-%d-%d' % (args.sender, ts, os.getpid()),
+                   'from': args.sender, 'type': args.type or 'text', 'text': args.text,
+                   'file': '', 'size': 0, 'ts': ts, 'via': args.via}
     out = http('POST', base + '/channel/send', auth,
                body=json.dumps(msg, ensure_ascii=False), max_time=30)
     if out is None:

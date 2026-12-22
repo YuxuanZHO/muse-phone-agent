@@ -1,15 +1,15 @@
 <!-- RECEPTIONIST:LATEST:START -->
 # 进度同步（接待员以此为准）
-更新：2026-12-20 凌晨 CST。旧条目已成历史压缩进下方摘要，冲突以本段为准；不确定转 Muse，不编。
-维护规则：主会话有实质进展时只改本段（保持简洁、最新在前）；变旧的内容压缩进下方老上下文摘要，不要往本段堆历史。
-- Muse节点 v7.0.10 已打包交付（deliverables-v710，APK+模块 zip），用户 2026-12-20 说暂时不动；壁纸无法启用是已知遗留，到时候再修；UI 用户认可。打包仍等用户发话。
-- 语音条已记入下一版清单（下一版清单.md）：微信只能发 mp3 文件没有原生语音条，用户要自研 App 做按住说话语音条；下一版开工等用户发话。
-- 简历先不投：投递包已发用户微信存着，不要催投，未经批准不代投。
-- iKuuu 每日签到正常（每日约 09:21 CST 自动签到，App+微信双发，用户睡着也照常发）。
-- 号池三天轮巡：12-21/22 跑 GLM 共享池省自有积分，12-23 升档 DeepSeek-V4.1-Flash 跑一整天任务烧积分防过期；子代理监工+号池执行。
-- Dyyds 抖音模块过期门已实锤（旧版日志 license has expired），已成对升级新版模块+抖音恢复；旧版冻版本救不回。
-- 私密频道接待员同步已分层：只注入 LATEST 最新进展+ARCHIVE-SUMMARY 摘要，历史原文不注入；direct 模式主会话本人处理。影子微信测试暂停中，不要擅自恢复；后台任务不得拉前台。
-- 笔记本：Windows-MCP 已装并验证，笔记本 Claude Code 直连号池已打通；Clash 100.64.0.0/10 直连规则未加（需用户手动）。
+更新：2026-12-21 21:36 CST。冲突以本段为准；不确定转 Muse，不编。
+维护规则：主会话有实质进展时只改本段（保持简洁、最新在前）。
+- Muse节点 v7.1.5 已成对刷入小米10 Pro并重启，真机验证通过（2026-12-21晚）：新语音条能播、2分钟测试闹钟响铃（用他本地默认闹钟铃声）、root通、权限开机自授。旧未送达语音没救回来。锁屏全屏/勿扰绕过细节他未明确确认，不要吹满。
+- 简历已投：2026-12-21下午他自己用QQ邮箱投了欧拉万象数据标注实习（带照片简历+作品附件），等HR回复；一周无消息（约12-28）再跟进。不要再说“简历先不投”，不要催、不要重复投。
+- 学分已查清（2026-12-21晚，老师填表）：公共46/46、专业基础64/64、专业58/92、任选20/24，总188；表他已填完。任选差4留意，专业差34多半实习/实战未录（未确认）。
+- Gemini免费API注册提醒已于2026-12-21 20:29双发，他还没确认注册；别反复催。
+- iKuuu每日约09:21自动签到，App+微信双发，他睡着也照常发。
+- 号池积分：0.2以下档位随便用、别一口气用光；12-23轮巡升档DeepSeek跑任务防过期。子代理监工+号池执行。
+- 私密频道/微信默认主会话本人直回，接待员只在他明确叫时上；影子微信测试暂停，影子/后台不得拉前台。
+- 舍友节点App部署包已交付他转交（需另附v7.1.4 APK+模块zip），是否转交未确认。
 <!-- RECEPTIONIST:LATEST:END -->
 <!-- RECEPTIONIST:ARCHIVE-SUMMARY:START -->
 - 私密频道双模式：direct 直通主会话；receptionist 接待员先接单，简单问答直接答、干活类由执行器实际执行，涉钱/账号安全/凭据/不可逆破坏或不确定时转 Muse。微信默认直通主会话，只有用户明确叫接待员才由接待员回复。
@@ -76,3 +76,7 @@
 - 2026-12-17 v7.0.0 已打包交付（未刷机）：复用 00:25 既有 assembleRelease+assembleStableMagiskModule 产物（BUILD SUCCESSFUL 1m32s，versionName 7.0.0/versionCode 7000000 三方一致），未从头重编。zipalign -p 4 + apksigner v3 签名（同证书 535c286c…，v1 残留与 v6.9 版式一致）；module zip 补齐前端 apk 后与 v6.9 条目集合完全一致（ocr-models/sidecar/LICENSE 复用 v6.2 stage 逐字节同 md5）。打包前三门核过：主题包卡片 V70_SHOW_THEME_PACKAGE_CARD=false、「添加到主屏幕/设为默认助手」两行已在 SettingsUi 删净、通知快捷回复（MuseNotification.kt + Manifest receiver + 通知快捷回复/Muse 气泡开关）在内。单测 230/230。锁定文件 10/10 SHA 未变。产物：deliverables-v70/MusePhoneAgent-v7.0-module.zip（32,677,388B）+ MusePhoneAgent-v7.0.apk（4,206,894B）+ 安装说明（待落盘）。注意：goals/spare-phone-root-agent/files/ 本轮只读挂载，写不进；产物暂存工作区 deliverables-v70/，V70-PACKAGE-REPORT.md 同在工作区。截图门未过：主题设置页 SukiSU 特性、通知快捷回复/气泡、真机刷入均待验收。
 - 2026-12-17 v7.0.1 已打包交付（未刷机）：v7.0 + 外观闪退修复出包，本轮从头重编（非复用）。版本三方 7.0.1/7001000（gradle.properties/rust Cargo.toml+lock/staged module.prop），assembleRelease+assembleStableMagiskModule BUILD SUCCESSFUL 31m53s（Rust 全量重编）。同证书 535c286c…，apksigner 版式逐字节复刻 v7.0（MUSE-PHO.SF 头/v1 残留均与 v7.0 实物一致；口径修正：v7.0 实为带 v1 残留回退（sdk<24 v1 verify true），非纯 v3-only）。**dex 自证已做**：出货 v7.0 apk 4-key LaunchedEffect 1 命中（nt2.a= Miuix Switch），v7.0.1 apk 0 命中且 nt2 无 Switch 方法——开关行不再走 Miuix Switch 的字节码根因已在包内消除。单测 230/230。锁定文件 10/10 未变。module zip 58 条目与 v7.0 顺序/压缩/属性逐项一致，未动二进制（ocr/sidecar/LICENSE 等）逐字节同，差异仅 frontend.apk/daemon/supervisor/exec-guard/module.prop 5 项。产物：deliverables-v701/（module zip 32,669,762B + APK 4,190,510B + 安装说明）+ V701-PACKAGE-REPORT.md。goals/…/files/ 仍只读，落盘受阻同 v7.0。待真机：点外观不再闪退、开关行 M3 行回归、主题页各特性。
 - 2026-12-17 v7.0.2 已打包交付（未刷机）：嵌套滚动闪退修复（V701-CRASH3：外观 section 去自带 verticalScroll）+ 悬浮胶囊顶栏（V711-DOCK-TOPBAR：Muse在线状态栏改巨大悬浮玻璃胶囊，dockStyleTopBar 默认开，可关回通屏条）出包。版本三方 7.0.2/7002000（gradle.properties/rust Cargo.toml+lock 离线刷/staged module.prop）。assembleRelease+assembleStableMagiskModule BUILD SUCCESSFUL 14m49s（Rust 重编），单测 237/0/0。同证书 535c286c…，apksigner 版式与 v7.0.1 一致（v3 true、v1 残留 16627/1989B 1981 时间戳、min-sdk 23 回退 true）。dex 自证：出货 apk 4-key LaunchedEffect 0 命中、无 miuix Switch 描述符、dock_style_top_bar/Muse在线/v711:dock-top-bar 字符串在包内。module zip 43 条目与 v7.0.1 顺序/压缩/属性/时间戳逐项一致（LAYOUT_MATCH 程序化核验），差异仅 frontend.apk/droidbridged/supervisor/exec-guard/module.prop 5 项，ocr/sidecar/LICENSE/模型 7 个逐字节同。锁定文件 10/10 SHA 未变、权限 444。产物 deliverables-v702/（module zip 32,667,421B + APK 4,190,510B + .idsig + 安装说明）+ V702-PACKAGE-REPORT.md。待真机：点外观整页可滚不闪退、悬浮胶囊顶栏观感/开关切换、组合开关无渲染异常。
+
+## 待办想法（2026-12-21 19:00 哥哥提出，下一版候选）
+- 云端设闹钟：到点唤醒哥哥，信息轰炸或打电话铃声形式吵醒。root 权限做大：daemon 定时 + 全屏提醒 + 闹钟音量通道绕勿扰 + 重复响铃直到确认。先记想法，未排期，等他确认再做。
+- 语音条最后一公里 bug（2026-12-21 18:51 实测）：文件已送达 /sdcard/Muse工作区/收件/voice-story-gege.mp3（606692B），App importInboundVoiceFile 未搬进 chat/files/，界面显“文件未送达”。疑存储权限/文件属主。下一版修并真文件端到端验收。

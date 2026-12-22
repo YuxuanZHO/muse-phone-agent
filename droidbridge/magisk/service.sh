@@ -38,6 +38,60 @@ fi
     sh "$MODDIR/frontend.sh"
 ) >/dev/null 2>&1 &
 
+# v7.1.5 1b/3a: workspace perms + inbound audio rescue + app permission self-grant.
+# Everything here is idempotent and best-effort; a failure must never block boot.
+(
+    _vlog() { echo "[$(date)] [v715] $*" >>"$MODDIR/logs/service.log" 2>/dev/null; }
+    # 1b: chat bridge needs to traverse and write the workspace dirs.
+    until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 2; done
+    _ws=/sdcard/Muse工作区
+    mkdir -p "$_ws/收件" "$_ws/发件" "$_ws/归档" 2>/dev/null
+    chmod 771 "$_ws" "$_ws/收件" "$_ws/发件" "$_ws/归档" 2>/dev/null || \
+        _vlog "chmod 771 workspace failed"
+    # 1b: rescue audio already sitting in 收件 into app chat/files (idempotent:
+    # skipped when the chat/files copy already has the same size).
+    _app_dir=/data/user/0/com.droidbridge.root
+    _chat_dir="$_app_dir/files/chat"
+    _dest_dir="$_chat_dir/files"
+    _uid=$(stat -c '%u' "$_app_dir" 2>/dev/null)
+    _gid=$(stat -c '%g' "$_app_dir" 2>/dev/null)
+    if [ -n "$_uid" ] && [ -n "$_gid" ]; then
+        mkdir -p "$_dest_dir" 2>/dev/null
+        for _f in "$_ws/收件"/*.mp3 "$_ws/收件"/*.m4a "$_ws/收件"/*.aac \
+                  "$_ws/收件"/*.wav "$_ws/收件"/*.ogg "$_ws/收件"/*.amr \
+                  "$_ws/收件"/*.MP3 "$_ws/收件"/*.M4A "$_ws/收件"/*.AAC \
+                  "$_ws/收件"/*.WAV "$_ws/收件"/*.OGG "$_ws/收件"/*.AMR; do
+            [ -f "$_f" ] || continue
+            _name=$(basename "$_f")
+            _dest="$_dest_dir/$_name"
+            if [ -f "$_dest" ] && [ "$(stat -c '%s' "$_f")" = "$(stat -c '%s' "$_dest")" ]; then
+                continue
+            fi
+            if cp -f "$_f" "$_dest" 2>/dev/null; then
+                chown "$_uid:$_gid" "$_dest" 2>/dev/null
+                chmod 600 "$_dest" 2>/dev/null
+                restorecon "$_dest" 2>/dev/null
+                _vlog "rescued $_name into chat/files"
+            else
+                _vlog "rescue failed for $_name"
+            fi
+        done
+    else
+        _vlog "app data dir not ready; skip audio rescue"
+    fi
+    # 3a: self-grant runtime/appops/dnd/battery whitelist (idempotent, never abort).
+    {
+        pm grant com.droidbridge.root android.permission.POST_NOTIFICATIONS
+        pm grant com.droidbridge.root android.permission.READ_MEDIA_IMAGES
+        pm grant com.droidbridge.root android.permission.READ_MEDIA_VIDEO
+        appops set com.droidbridge.root SCHEDULE_EXACT_ALARM allow
+        appops set com.droidbridge.root USE_FULL_SCREEN_INTENT allow
+        cmd notification allow_dnd com.droidbridge.root
+        dumpsys deviceidle whitelist +com.droidbridge.root
+    } >/dev/null 2>&1 || _vlog "some self-grants failed (non-fatal)"
+    _vlog "v715 boot grant/perms pass done"
+) >/dev/null 2>&1 &
+
 # Tailscale sidecar (tsnet): must be started in the background BEFORE the exec
 # below, because exec replaces this shell with the supervisor and no later line
 # would ever run. Restart loop with capped backoff (5/15/30/60s; a run that

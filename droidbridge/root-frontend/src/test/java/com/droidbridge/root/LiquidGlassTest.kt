@@ -87,9 +87,9 @@ class LiquidGlassTest {
     @Test
     fun blurRadius_followsGlassStrength() {
         // v6.5：22..40dp 真模糊（低档也要糊开 16sp 正文）。
-        assertEquals(22f, liquidGlassBlurRadius(0f).value, 0.001f)
-        assertEquals(32.8f, liquidGlassBlurRadius(0.6f).value, 0.001f)
-        assertEquals(40f, liquidGlassBlurRadius(1f).value, 0.001f)
+        assertEquals(14f, liquidGlassBlurRadius(0f).value, 0.001f)
+        assertEquals(20f, liquidGlassBlurRadius(0.6f).value, 0.001f)
+        assertEquals(24f, liquidGlassBlurRadius(1f).value, 0.001f)
     }
 
     @Test

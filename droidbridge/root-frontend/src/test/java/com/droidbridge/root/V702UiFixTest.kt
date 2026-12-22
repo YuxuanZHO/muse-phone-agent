@@ -54,8 +54,8 @@ class V702UiFixTest {
         // 浅/深 frosted 遮罩系数与 LiquidGlassBox 同一份 museGlassFrostAlpha。
         assertEquals(liquidGlassBlurRadius(0f).value, statusBarBlurRadiusDp().dp.value, 0.0001f)
         assertEquals(56f, statusBarBlurBarHeightDp(), 0.0001f)
-        assertEquals(0.55f, museGlassFrostAlpha(false), 0.0001f)
-        assertEquals(0.62f, museGlassFrostAlpha(true), 0.0001f)
+        assertEquals(0.30f, museGlassFrostAlpha(false), 0.0001f)
+        assertEquals(0.12f, museGlassFrostAlpha(true), 0.0001f)
     }
 
     // ── 问题2：手势导航区横线（不再叠层） ──
@@ -119,7 +119,7 @@ class V702UiFixTest {
     fun glassFrostAlpha_lightIsSofterThanDark() {
         // 白色主题观感钉：浅色 frosted 面比深色更亮更实（两个角修复后
         // 露出的直角像素不再由更透的面放大）。
-        assertTrue(museGlassFrostAlpha(false) < museGlassFrostAlpha(true))
+        assertTrue(museGlassFrostAlpha(false) > museGlassFrostAlpha(true))
     }
 
     @Test

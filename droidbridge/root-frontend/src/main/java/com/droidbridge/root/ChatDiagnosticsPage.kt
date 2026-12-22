@@ -338,7 +338,9 @@ private fun DiagnosticsCard(modifier: Modifier = Modifier, content: @Composable 
         modifier
             .shadow(1.dp, shape, clip = false)
             .clip(shape)
-            .background(palette.card.copy(alpha = palette.cardAlpha), shape),
+            // v7.1.2 step3：本页卡片底色走公共玻璃口径 museCardFillAlphaV70，
+// 不再直接用 palette.cardAlpha（浅色恒 0.62/深色 0.68 的统一玻璃基准）。
+.background(palette.card.copy(alpha = museCardFillAlphaV70(palette.dark, palette.cardAlpha, 0.6f, palette.glass, 1f)), shape),
     ) { content() }
 }
 

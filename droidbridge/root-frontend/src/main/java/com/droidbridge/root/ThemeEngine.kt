@@ -10,13 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -42,7 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.blur
@@ -326,7 +319,7 @@ fun statusBarBlurBarHeightDp(): Float = 56f
 /** v7.0 小任务6 状态栏带 blur 半径（纯函数，可单测）：钉在玻璃口径下限
  *  22dp（liquidGlassBlurRadius(0f)）——状态栏带只需把文字糊到不成字，
  *  不随玻璃强度滑杆抖动，减少每帧 pass 重排。 */
-fun statusBarBlurRadiusDp(): Float = 22f
+fun statusBarBlurRadiusDp(): Float = 14f // v7.1.4 跟随 liquidGlassBlurRadius(0)
 
 /**
  * v7.0.5 截图问题1（顶栏上方多一个空白框）纯函数口径：状态栏通屏带
@@ -496,6 +489,13 @@ internal fun darkElevatedSurface(): Color = c(36, 39, 48) // #242730
 
 internal fun darkOutline(): Color = Color.White.copy(alpha = 0.14f)
 
+/** v7.1.2 浅色卡片细边：可见的淡紫描边（不再 0.10 近乎不可见 / Transparent）。 */
+internal fun lightOutline(): Color = c(120, 100, 200).copy(alpha = 0.28f)
+
+/** v7.1.2 卡片玻璃填充基准透明度：浅色 ~0.62、深色 ~0.68（配合 museCardFillAlpha 保可读）。 */
+internal const val LIGHT_CARD_ALPHA = 0.48f
+internal const val DARK_CARD_ALPHA = 0.12f
+
 private fun basePalette(id: MuseThemeId): MusePalette = when (id) {
     MuseThemeId.LIQUID_GLASS -> MusePalette(
         id, dark = true, glass = true,
@@ -506,7 +506,7 @@ private fun basePalette(id: MuseThemeId): MusePalette = when (id) {
             Triple(Offset(-0.15f, 0.32f), c(0, 150, 199), 0.30f),
             Triple(Offset(0.95f, 1.02f), c(214, 84, 150), 0.22f),
         ),
-        card = darkCardSurface(), cardAlpha = 1f, outline = darkOutline(),
+        card = Color.White, cardAlpha = DARK_CARD_ALPHA, outline = darkOutline(),
         text = darkText(), subText = darkSubText(), faint = darkFaint(),
         accent = c(132, 112, 255), accent2 = c(0, 180, 216), ok = c(52, 227, 154),
         danger = c(255, 107, 107), defaultRadius = 26f,
@@ -518,7 +518,7 @@ private fun basePalette(id: MuseThemeId): MusePalette = when (id) {
             Triple(Offset(-0.1f, 0.45f), c(110, 190, 240), 0.24f),
             Triple(Offset(0.85f, 1.02f), c(240, 160, 200), 0.20f),
         ),
-        card = Color.White, cardAlpha = 1f, outline = c(120, 100, 200).copy(alpha = 0.10f),
+        card = Color.White, cardAlpha = LIGHT_CARD_ALPHA, outline = lightOutline(),
         text = c(28, 26, 40), subText = c(110, 105, 135), faint = c(155, 150, 175),
         accent = c(103, 80, 220), accent2 = c(150, 110, 255), ok = c(22, 163, 110),
         danger = c(214, 48, 49), defaultRadius = 28f,
@@ -529,7 +529,7 @@ private fun basePalette(id: MuseThemeId): MusePalette = when (id) {
             Triple(Offset(0.9f, 0f), c(160, 145, 255), 0.22f),
             Triple(Offset(0f, 0.9f), c(130, 200, 245), 0.18f),
         ),
-        card = c(240, 236, 250), cardAlpha = 1f, outline = Color.Transparent,
+        card = c(240, 236, 250), cardAlpha = LIGHT_CARD_ALPHA, outline = lightOutline(),
         text = c(29, 27, 36), subText = c(105, 100, 120), faint = c(150, 145, 165),
         accent = c(88, 72, 196), accent2 = c(88, 72, 196), ok = c(20, 140, 95),
         danger = c(186, 26, 26), defaultRadius = 24f,
@@ -541,7 +541,7 @@ private fun basePalette(id: MuseThemeId): MusePalette = when (id) {
         bgTop = c(11, 11, 13), bgBottom = darkCanvasBottom(), blobs = listOf(
             Triple(Offset(0.9f, -0.05f), c(90, 70, 200), 0.18f),
         ),
-        card = darkCardSurface(), cardAlpha = 1f, outline = darkOutline(),
+        card = Color.White, cardAlpha = DARK_CARD_ALPHA, outline = darkOutline(),
         text = darkText(), subText = darkSubText(), faint = darkFaint(),
         accent = c(139, 120, 255), accent2 = c(64, 224, 190), ok = c(64, 224, 170),
         danger = c(255, 107, 107), defaultRadius = 24f,
@@ -557,7 +557,7 @@ private fun basePalette(id: MuseThemeId): MusePalette = when (id) {
             Triple(Offset(0.9f, 0.95f), c(124, 58, 237), 0.42f),
             Triple(Offset(0.1f, 1.0f), c(14, 116, 233), 0.34f),
         ),
-        card = darkCardSurface(), cardAlpha = 1f, outline = darkOutline(),
+        card = Color.White, cardAlpha = DARK_CARD_ALPHA, outline = darkOutline(),
         text = darkText(), subText = c(224, 200, 198), faint = c(184, 160, 172),
         accent = c(255, 138, 76), accent2 = c(236, 72, 153), ok = c(74, 240, 180),
         danger = c(255, 120, 120), defaultRadius = 26f,
@@ -751,6 +751,9 @@ class ThemeSettings internal constructor(private val prefs: android.content.Shar
         runCatching { decodeStringMap(prefs.getString("home_text_overrides", "{}") ?: "{}") }
             .getOrDefault(emptyMap()),
     )
+        private set
+    /** 背景来源：flow=流光（默认）/ system=系统壁纸 / custom=自定义图片。 */
+    var bgSource by mutableStateOf(prefs.getString("bg_source", if (prefs.getBoolean("wallpaper_bars", false)) "system" else "flow") ?: "flow")
         private set
     /** 背景使用系统桌面壁纸开关（真实显示 WallpaperManager 桌面壁纸）。 */
     var wallpaperBars by mutableStateOf(prefs.getBoolean("wallpaper_bars", false))
@@ -988,6 +991,14 @@ class ThemeSettings internal constructor(private val prefs: android.content.Shar
     fun updateWallpaperBars(enabled: Boolean) {
         wallpaperBars = enabled
         prefs.edit().putBoolean("wallpaper_bars", enabled).apply()
+    }
+
+    /** 背景来源三选一：flow（流光）/ system（系统壁纸）/ custom（自定义图片）。
+     *  同步 wallpaper_bars 布尔值兼容既有主题包/设置读取口径。 */
+    fun updateBgSource(v: String) {
+        bgSource = v
+        prefs.edit().putString("bg_source", v).putBoolean("wallpaper_bars", v == "system").apply()
+        wallpaperBars = (v == "system")
     }
 
     fun updateWallpaperColors(enabled: Boolean) {
@@ -1233,7 +1244,9 @@ data class MuseAppearance(
      * 单点派生，抽屉与对话框只读这一个值，不允许各算一套（浅/深切换不留旧色块）。
      */
     val elevatedSurface: Color
-        get() = if (palette.dark) darkElevatedSurface() else palette.card
+        // v7.1.2: L3 panel/dialog surface is translucent glass (alpha 0.85),
+        // never opaque solid white/black.
+        get() = (if (palette.dark) Color.White else palette.card).copy(alpha = if (palette.dark) 0.14f else 0.55f)
 }
 
 val LocalMuseAppearance = staticCompositionLocalOf<MuseAppearance> {
@@ -1702,8 +1715,9 @@ private fun resolvePalette(
                     val scheme = if (base.dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
                     base.copy(
                         bgTop = scheme.background, bgBottom = scheme.surfaceContainerLow,
-                        card = scheme.surfaceContainerLowest, cardAlpha = 1f,
-                        outline = scheme.outlineVariant,
+                        card = if (base.dark) Color.White else scheme.surfaceContainerLowest,
+                        cardAlpha = if (base.dark) DARK_CARD_ALPHA else LIGHT_CARD_ALPHA,
+                        outline = if (base.dark) darkOutline() else lightOutline(),
                         text = scheme.onBackground, subText = scheme.onSurfaceVariant,
                         faint = scheme.outline, accent = scheme.primary, accent2 = scheme.secondary,
                     )
@@ -1735,6 +1749,26 @@ fun MuseThemeProvider(settings: ThemeSettings, content: @Composable () -> Unit) 
     val wallpaper = rememberWallpaperBitmap(
         effectiveId == MuseThemeId.WALLPAPER || settings.wallpaperBars || settings.wallpaperColors,
     )
+    // 自定义背景图：filesDir/custom_wallpaper.jpg；读取/解码失败返回 null，
+    // 地面层回退流光背景（不崩溃、不假图冒充）。
+    val context = LocalContext.current
+    // v7.1.1 任务D：remember key 加入 MuseWallpaperCache.tick——选图成功后
+    // UI 调 invalidate() 递增 tick，即使 bgSource 已是 custom 也会重读新文件
+    // （同名 custom_wallpaper.jpg 覆盖后立即生效，不必来回切换来源）。
+    val customWallpaper = remember(settings.bgSource, MuseWallpaperCache.tick) {
+        if (settings.bgSource == "custom") {
+            runCatching {
+                val file = java.io.File(context.filesDir, "custom_wallpaper.jpg")
+                if (file.isFile) {
+                    android.graphics.BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
+                } else {
+                    null
+                }
+            }.getOrNull()
+        } else {
+            null
+        }
+    }
     // v7.0 小任务4 壁纸取色：只取 App 实际显示的那张壁纸（[rememberSystemWallpaperBitmap]
     // 结果），提取一次；不随卡片不透明度/模糊/遮罩滑杆重算。
     val wallpaperExtract = remember(settings.wallpaperColors, wallpaper) {
@@ -1747,11 +1781,10 @@ fun MuseThemeProvider(settings: ThemeSettings, content: @Composable () -> Unit) 
     val radius = if (settings.cornerRadius >= 0f) settings.cornerRadius else palette.defaultRadius
     val appearance = MuseAppearance(palette, radius, settings.blur, settings)
     val cardColor = palette.card.copy(alpha = palette.cardAlpha)
-    // v6.2：M3 表面色必须不透明。玻璃主题的 card 是半透明白（alpha 0.13），
-    // 直接当 surfaceContainer* 用时，对话框/抽屉等 M3 表面会透出地面渐变、
-    // 与浅色下的不透明白块两副面孔——先在底色上合成不透明色，浅/深才对齐。
-    // 浅色 cardAlpha 本就是 1，合成是恒等操作。
-    val cardSurface = cardColor.compositeOver(palette.bgBottom)
+    // v7.1.2：M3 表面不再 compositeOver 合成不透明——surface/surfaceContainer*
+    // 直接用半透明玻璃卡色（浅色 ~0.62 / 深色 ~0.68），对话框/抽屉/菜单/
+    // ListItem 等 M3 组件跟随玻璃口径，透出地面流光/壁纸，不再出现实白/实黑块。
+    val cardSurface = cardColor
     // v6.2 真·沉浸式收尾（MainActivity 已调 enableEdgeToEdge()，锁文件不动）：
     // 状态栏/导航栏全透明、对比度强制关闭，图标深浅跟随 App 主题（浅色深图标、
     // 深色浅图标），而不是跟随系统——App 强制浅/深时系统判断是错的。
@@ -1767,27 +1800,23 @@ fun MuseThemeProvider(settings: ThemeSettings, content: @Composable () -> Unit) 
             ctx = (ctx as? android.content.ContextWrapper)?.baseContext
         }
         val window = activity?.window ?: return@SideEffect
-        // v7.0.7 手势区蓝横（真机像素 (40,50,112) 均匀靛蓝带，画布
-        // (23,32,49)）：v7.0.6 透明导航栏+关 contrast 真机仍蓝，说明
-        // HyperOS/Android15 在透明导航栏下自绘 scrim 且不理 contrast
-        // 开关。改设不透明画布色，系统按此色绘手势区背景，与画布
-        // 底端同色无色差；状态栏保持透明（真机状态区正常）。
-        val canvasArgb = android.graphics.Color.rgb(
-            (palette.bgBottom.red * 255).toInt(),
-            (palette.bgBottom.green * 255).toInt(),
-            (palette.bgBottom.blue * 255).toInt(),
-        )
+        // v7.0.7 曾为规避 HyperOS/Android15 手势区自绘靛蓝 scrim 而把导航栏设成
+        // 不透明画布色；v7.1.1 用户明确要求手势区透出壁纸/流光（同 v6.2 沉浸
+        // 口径），因此导航栏恢复透明、window 背景改透明（不再垫画布色），
+        // 状态栏保持透明。保留 contrast 强制关闭，但注意 HyperOS 仍可能在
+        // 透明导航栏下自绘 scrim（真机若再出现蓝横，属系统 scrim 风险，需
+        // 另行真机验收，不在本次用不透明底色兜底）。
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = android.graphics.Color.TRANSPARENT
-        window.navigationBarColor = canvasArgb
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
         window.setBackgroundDrawable(
-            android.graphics.drawable.ColorDrawable(canvasArgb),
+            android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT),
         )
         window.isStatusBarContrastEnforced = false
         window.isNavigationBarContrastEnforced = false
         android.util.Log.i(
             "MuseTheme",
-            "navBar opaque canvas=#%06X dark=%s".format(canvasArgb and 0xFFFFFF, palette.dark),
+            "navBar transparent (v7.1.1 wallpaper/liquid reveal) dark=%s".format(palette.dark),
         )
         val controller = WindowCompat.getInsetsController(window, view)
         controller.isAppearanceLightStatusBars = !palette.dark
@@ -1801,7 +1830,7 @@ fun MuseThemeProvider(settings: ThemeSettings, content: @Composable () -> Unit) 
             background = palette.bgBottom, onBackground = palette.text,
             surface = palette.bgBottom, onSurface = palette.text,
             surfaceVariant = cardSurface, onSurfaceVariant = palette.subText,
-            surfaceContainerLowest = palette.bgBottom, surfaceContainerLow = cardSurface,
+            surfaceContainerLowest = cardSurface, surfaceContainerLow = cardSurface,
             surfaceContainer = cardSurface,
             // v6.4 L3：对话框/抽屉等 M3 提升面用暗色提升层，比 L1 卡片亮一档。
             surfaceContainerHigh = appearance.elevatedSurface,
@@ -1816,9 +1845,9 @@ fun MuseThemeProvider(settings: ThemeSettings, content: @Composable () -> Unit) 
             secondary = palette.accent2, onSecondary = Color.White,
             background = palette.bgTop, onBackground = palette.text,
             surface = palette.bgTop, onSurface = palette.text,
-            surfaceVariant = palette.card, onSurfaceVariant = palette.subText,
-            surfaceContainerLowest = palette.card, surfaceContainerLow = palette.card,
-            surfaceContainer = palette.card,
+            surfaceVariant = cardSurface, onSurfaceVariant = palette.subText,
+            surfaceContainerLowest = cardSurface, surfaceContainerLow = cardSurface,
+            surfaceContainer = cardSurface,
             surfaceContainerHigh = appearance.elevatedSurface,
             surfaceContainerHighest = appearance.elevatedSurface,
             outline = palette.faint, outlineVariant = palette.outline,
@@ -1877,13 +1906,32 @@ fun MuseThemeProvider(settings: ThemeSettings, content: @Composable () -> Unit) 
                             )
                             .then(if (hazeState != null) Modifier.hazeSource(hazeState) else Modifier),
                     ) {
-                        if (wallpaper != null) {
-                            Image(
-                                wallpaper,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                        when (settings.bgSource) {
+                            "custom" -> {
+                                if (customWallpaper != null) {
+                                    Image(
+                                        customWallpaper,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    FlowBackground(darkTheme = palette.dark)
+                                }
+                            }
+                            "system" -> {
+                                if (wallpaper != null) {
+                                    Image(
+                                        wallpaper,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    FlowBackground(darkTheme = palette.dark)
+                                }
+                            }
+                            else -> FlowBackground(darkTheme = palette.dark)
                         }
                         // v7.0 小任务4 背景遮罩滑杆（截图 -33%）：负=白遮罩更亮、
                         // 正=黑遮罩更暗，0=无遮罩（v70BgScrimAlpha 纯函数，与设置
@@ -1897,18 +1945,8 @@ fun MuseThemeProvider(settings: ThemeSettings, content: @Composable () -> Unit) 
                         }
                     }
                     content()
-                    // v7.0.7 手势区兜底条：根层底部按导航栏 inset 高度
-                    // 绘画布底色。内容能延伸进手势区时此条盖住异色；
-                    // 系统自绘 scrim 时靠 SideEffect 不透明导航栏色。
-                    val navBottom = WindowInsets.navigationBars
-                        .asPaddingValues().calculateBottomPadding()
-                    if (navBottom > 0.dp) {
-                        Box(
-                            Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
-                                .fillMaxWidth().height(navBottom)
-                                .background(palette.bgBottom),
-                        )
-                    }
+                    // v7.1.1 手势区透出壁纸/流光：地面层已 fillMaxSize 覆盖到
+                    // 手势区，v7.0.7 的不透明底部兜底条会盖住壁纸/流光，已移除。
                 }
             }
         }
@@ -1918,6 +1956,22 @@ fun MuseThemeProvider(settings: ThemeSettings, content: @Composable () -> Unit) 
 /** v6.1 克制光斑：色块透明度上限 0.32，亮度只随玻璃强度微调；纯函数，可单测。 */
 fun restrainedBlobAlpha(alpha: Float, blur: Float): Float =
     (alpha * (0.30f + blur * 0.35f)).coerceIn(0f, 0.32f)
+
+/**
+ * v7.1.2 step3（条下内容实时采样）：把「滚动内容」也标记为 Haze 采样源。
+ *
+ * 此前唯一的 hazeSource 是页面地面（墙纸 + museGround 渐变），顶栏/底栏/
+ * 输入胶囊的 LiquidGlassBox 虽然 blur 是真的，但采到的只有墙纸——消息
+ * /设置行从玻璃面下滚过时，玻璃下并没有实时模糊它们。这里统一包一层
+ * `hazeSource(LocalMuseHazeState)`：无 Haze（开关关/面板外）时是无操作
+ * 修饰符，成本为零。挂在 museGround 之后的调用顺序是
+ * 「地面 → 滚动内容 → 玻璃面」，采样栈天然分层。
+ */
+@Composable
+fun Modifier.museHazeSource(): Modifier {
+    val hazeState = LocalMuseHazeState.current
+    return if (hazeState != null) this.then(Modifier.hazeSource(hazeState)) else this
+}
 
 /** Gradient ground + soft color blobs at their fractional centers; blur scales intensity. */
 fun Modifier.museGround(palette: MusePalette, blur: Float): Modifier = this

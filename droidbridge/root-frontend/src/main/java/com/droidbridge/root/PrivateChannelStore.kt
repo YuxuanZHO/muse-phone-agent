@@ -92,6 +92,31 @@ internal fun chatFilesDir(context: Context): File = File(chatDir(context), "file
 internal fun chatModeFile(context: Context): File = File(chatDir(context), "mode.txt")
 
 /**
+ * v7.1.2 step4：语音入站桥（幂等）。云端经 daemon 既有 POST /files/upload
+ * 分块机制把音频送到 /sdcard/Muse工作区/收件/<name> 后，聊天侧只有
+ * type="voice"、file=<name> 的消息行——语音条播放前必须把收件文件搬进
+ * chat/files/。拷贝目标 = chat/files/<name>（同名同大小视为已搬运，跳过；
+ * 不同大小覆盖重拷，保证断传重发后拿到完整文件）。收件目录不可读
+ * （无存储/桌面 JVM）时静默返回 false，语音条走文字回退，不崩。
+ */
+internal fun importInboundVoiceFile(context: Context, fileName: String): Boolean {
+    if (fileName.isBlank() || fileName.contains('/') || fileName.contains('\\') ||
+        fileName.contains("..")
+    ) {
+        return false
+    }
+    val dest = File(chatFilesDir(context), fileName)
+    // 与 HomeUi/SearchUi 的文件传输通道同一口径：/sdcard/Muse工作区 直路径。
+    val source = File("/sdcard/Muse工作区/收件", fileName)
+    if (!source.isFile || source.length() <= 0L) return false
+    if (dest.isFile && dest.length() == source.length()) return true
+    return runCatching {
+        source.copyTo(dest, overwrite = true)
+        true
+    }.getOrDefault(false)
+}
+
+/**
  * 多会话（纯前端升级）：主会话 id "main" 永远是 messages.jsonl ——
  * 云端轮询脚本读写同一文件，路径一字不改；其余会话各用一个
  * messages-<id>.jsonl，只保存在本机、不参与云端同步。

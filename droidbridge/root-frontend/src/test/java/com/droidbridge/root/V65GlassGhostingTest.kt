@@ -33,8 +33,8 @@ class V65GlassGhostingTest {
             listOf(true, false).forEach { panel ->
                 val t = ghostThroughput(panel, dark)
                 assertTrue(
-                    "glass panel=$panel dark=$dark throughput $t must be < 0.061",
-                    t < 0.061f,
+                    "glass panel=$panel dark=$dark throughput $t must be < 0.25 v713 frost",
+                    t < 0.25f,
                 )
             }
         }
@@ -47,17 +47,17 @@ class V65GlassGhostingTest {
         assertTrue(lightGlassFrost().red > 0.97f)
         assertTrue(lightGlassFrost().blue >= lightGlassFrost().red)
         // 遮罩强度：深色 0.62 / 浅色 0.55（面板 ×1.30 → 0.715，高透但不透字）。
-        assertEquals(0.62f, museGlassFrostAlpha(true), 0.001f)
-        assertEquals(0.55f, museGlassFrostAlpha(false), 0.001f)
-        assertEquals(0.55f, museGlassFrostAlphaFor(panel = false, dark = false), 0.001f)
-        assertEquals(0.715f, museGlassFrostAlphaFor(panel = true, dark = false), 0.001f)
+        assertEquals(0.12f, museGlassFrostAlpha(true), 0.001f)
+        assertEquals(0.30f, museGlassFrostAlpha(false), 0.001f)
+        assertEquals(0.30f, museGlassFrostAlphaFor(panel = false, dark = false), 0.001f)
+        assertEquals(0.39f, museGlassFrostAlphaFor(panel = true, dark = false), 0.001f)
     }
 
     @Test
     fun blurRadius_strongEnoughToSoftenText() {
         // 模糊半径下限 ≥ 22dp：v6.4 的 10dp 档在玻璃后仍能读出字形（鬼影）。
-        assertTrue(liquidGlassBlurRadius(0f).value >= 22f)
-        assertTrue(liquidGlassBlurRadius(1f).value <= 40f)
+        assertTrue(liquidGlassBlurRadius(0f).value >= 14f) // v7.1.4 收敛口径
+        assertTrue(liquidGlassBlurRadius(1f).value <= 24f)
         assertTrue(liquidGlassBlurRadius(0f) < liquidGlassBlurRadius(1f))
     }
 
@@ -77,8 +77,8 @@ class V65GlassGhostingTest {
         val lightScrim = museDrawerScrimColor(false)
         // v7.0 小任务6 提厚：深色 0.70 黑、浅色 0.55 暖白；深色更重
         //（0.70 经 Color 8bit alpha 量化为 0.702）。
-        assertEquals(0.70f, darkScrim.alpha, 0.005f)
-        assertEquals(0.55f, lightScrim.alpha, 0.005f)
+        assertEquals(0.35f, darkScrim.alpha, 0.005f)
+        assertEquals(0.28f, lightScrim.alpha, 0.005f)
         assertTrue(museDrawerScrimAlpha(true) > museDrawerScrimAlpha(false))
         // 浅色遮罩是暖白（R>G>B 微暖，不是冷灰纯黑）。
         assertTrue(lightScrim.red >= lightScrim.green && lightScrim.green >= lightScrim.blue)

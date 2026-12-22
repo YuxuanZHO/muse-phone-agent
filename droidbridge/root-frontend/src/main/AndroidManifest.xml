@@ -17,6 +17,17 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <!-- v7.1.5 云端闹钟来电式唤醒（V715-TASK 第 2/3 项）：精确闹钟、全屏
+         intent（锁屏翻页）、开机恢复、响铃服务、勿扰绕过（appops + 渠道
+         setBypassDnd 都要 ACCESS_NOTIFICATION_POLICY 声明）、电池白名单
+         （3a 开机自授 dumpsys deviceidle whitelist）、WAKE_LOCK（锁屏翻页亮屏）。 -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <queries>
         <!-- Launchable apps, so an automation step can offer the app to open. -->
@@ -69,5 +80,25 @@
         <receiver
             android:name=".MuseReplyReceiver"
             android:exported="false" />
+
+        <!-- v7.1.5 闹钟三件套：来电页（锁屏可见/亮屏，excludeFromRecents
+             不进任务栈）、到点接收器、开机恢复接收器（exported=false 由系统
+             广播 BOOT_COMPLETED 直达，无需对外）。 -->
+        <activity
+            android:name=".AlarmActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:showOnLockScreen="true"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+        <receiver
+            android:name=".AlarmReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

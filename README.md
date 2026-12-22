@@ -1,10 +1,10 @@
-# Muse 节点 v7.0.10 项目说明
+# Muse 节点 v7.1.5 项目说明
 
-本目录为 phone-agent（Muse 节点）v7.0.10 的干净推送快照：只包含源码与必要配置/文档，已按 `GITHUB-PUSH-AUDIT.md` 的建议排除签名 keystore、疑似凭据文件、工具链与依赖缓存、构建产物、多版本交付目录与临时文件。本 README 为快照说明文件。
+本目录为 phone-agent（Muse 节点）v7.1.5 的干净推送快照：只包含源码与必要配置/文档，已按 `GITHUB-PUSH-AUDIT.md` 的建议排除签名 keystore、疑似凭据文件、工具链与依赖缓存、构建产物、多版本交付目录与临时文件。本 README 为快照说明文件。
 
 ## 项目是什么
 
-Muse 节点（Muse Phone Agent）是基于 DroidBridge 的自研 Android 应用 + Magisk 模块：在 root 备用机上运行本机 MCP 服务器，让 AI 智能体通过 Tailscale（tsnet）隧道安全地操作手机，支持影子屏后台操作、本地 OCR、本地智能体、私密频道、许愿机等。当前版本为 **v7.0.10**（`droidbridgeVersionName=7.0.10` / `droidbridgeVersionCode=7010000`，Rust workspace 版本 7.0.10）。
+Muse 节点（Muse Phone Agent）是基于 DroidBridge 的自研 Android 应用 + Magisk 模块：在 root 备用机上运行本机 MCP 服务器，让 AI 智能体通过 Tailscale（tsnet）隧道安全地操作手机，支持影子屏后台操作、本地 OCR、本地智能体、私密频道、许愿机等。当前版本为 **v7.1.5**（`droidbridgeVersionName=7.1.5` / `droidbridgeVersionCode=7105000`，Rust workspace 版本 7.1.5）。
 
 - 包名：`com.droidbridge.root`；Magisk 模块 id：`muse-phone-agent`
 - 技术栈：Kotlin（Compose）+ Rust + Go（tsnet 侧车）+ Python 辅助脚本
@@ -26,7 +26,7 @@ Muse 节点（Muse Phone Agent）是基于 DroidBridge 的自研 Android 应用 
 | `droidbridge/` | 主仓库源码：`root-frontend`（App UI）、`standalone`（设备端 App）、`ui-common`（共享 UI）、`rust/`（daemon 等核心 crate）、`magisk/`（模块脚本、framework 注入、Xposed 模块）、`tools/`（发布/检查脚本与测试夹具） |
 | `tailscale-sidecar/` | tsnet 隧道侧车（Go）：读 root-only 配置里的 auth key 加入 tailnet，状态 JSON 不含 key |
 | `ui-preview/` | 液态玻璃 UI 效果稿（PIL 渲染脚本；**效果图非实机截图**） |
-| 根目录 `*.md` | 保留的关键文档：`STATUS-SYNC.md`（最新进度口径）、`CONTEXT-PACK.md`（入职摘要包）、`下一版清单.md`、`V710-*.md`（v7.0.10 规格/报告） |
+| 根目录 `*.md` | 保留的关键文档：`STATUS-SYNC.md`（最新进度口径）、`CONTEXT-PACK.md`（入职摘要包）、`下一版清单.md`、`V710-*.md` 至 `V715-*.md`（各版规格/报告） |
 | `channel_call.py` / `pair.py` / `mcp_call.py` / `mcp_raw.py` 等 | 云端调手机 MCP / 私密频道的辅助脚本（token 一律读 `~/.config/droidbridge/mcp.json`，不入 argv/日志/仓库） |
 | `build-env.sh` | 本机构建环境变量模板（路径按本机布局写死，仅作参考） |
 
@@ -41,6 +41,6 @@ Muse 节点（Muse Phone Agent）是基于 DroidBridge 的自研 Android 应用 
 
 ## 已知遗留
 
-- **壁纸无法启用**：外观页开关与权限已开、预览缩略图已映射壁纸，但聊天界面仍纯色背景。已定位：`ShellUi.kt` 内容层的 `ReadableWidth` 套了不透明 `background(MaterialTheme.colorScheme.background)`，盖住了 `MuseThemeProvider` 的壁纸层；修法方向是该层改透明（或仅在无壁纸时上色），并做深/浅色截图验收。v7.0.10 暂不动，记入下一版。
+- **v7.1.x 流光液态玻璃**：流光背景+液态玻璃全局应用、语音条（Muse 回复可点按播放）、云端来电式闹钟、权限开机 root 自授；抽屉/dock 等 UI 细节仍在真机迭代。
 - **APK / 模块 zip 下载**：**Release 链接待补**（本快照不含 APK/模块 zip 产物；产物在本地 `deliverables-*` 目录，未纳入本快照）。
 - 另见 `下一版清单.md`（语音条等已确认的下一版需求）与 `STATUS-SYNC.md`（最新进度口径）。

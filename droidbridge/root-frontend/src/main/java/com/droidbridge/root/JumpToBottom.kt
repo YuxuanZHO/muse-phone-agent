@@ -22,9 +22,10 @@
 //   replaced by the v5.1-accepted Muse design: 40dp round button with the
 //   downward caret (no text label, no Jetchat blur package dependency,
 //   no R.string.jumpBottom resource in this project).
-// - v6.3: not a glass surface (glass is only top bar / bottom input /
-//   drawer panel / quote preview bar / dialogs) — opaque M3 surface so
-//   the button stays readable over messages in light and dark alike.
+// - v6.3: previously an opaque M3 surface so the button stayed readable over
+//   messages in light and dark alike.
+// - v7.1.2 step3: glass pill via museCardFillAlpha + 1dp highlight border,
+//   consistent with the public Muse glass layer (MuseCard/MuseServicePill).
 // - Jetchat's `enabled` semantics kept: true = user scrolled away from the
 //   latest message (reverseLayout: firstVisibleItemIndex > threshold).
 
@@ -33,13 +34,13 @@ package com.droidbridge.root
 import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -83,7 +84,15 @@ fun JumpToBottom(enabled: Boolean, onClicked: () -> Unit, modifier: Modifier = M
                 .size(40.dp)
                 .shadow(4.dp, CircleShape, clip = false)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+                // v7.1.2 step3：回到底部按钮改玻璃胶囊（museCardFillAlpha 公共口径
+                // + 1dp 高光描边），不再用 M3 surfaceContainerHigh 实底。
+                .background(
+                    palette.card.copy(
+                        alpha = museCardFillAlpha(palette.dark, palette.cardAlpha, 0.6f, palette.glass),
+                    ),
+                    CircleShape,
+                )
+                .border(1.dp, palette.outline, CircleShape)
                 .clickable { onClicked() },
         ) {
             Icon(

@@ -84,6 +84,8 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+// v7.1.2 step2a2：展开状态卡顶距自适应——量顶栏胶囊真实高度（onSizeChanged），不再钉 104dp。
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -216,6 +218,15 @@ fun AiChatScreen(
     // 系统触感关/省电全程静默）。appearance 在下方根 Box 内才可用，
     // 胶囊药丸与状态卡都画在那里面；这里只持展开态。
     var statusCardExpanded by remember { mutableStateOf(false) }
+    // v7.1.2 step2a2：顶栏胶囊实测高度（px）。展开状态卡的顶距 = 胶囊底缘
+    // （topMargin + 胶囊高度）+ ~4dp 呼吸间距，随 dock 开关/状态栏 inset
+    // 自适应，替换原 v7.1.1 固定 104dp（MIX4 重叠 / Mi10 过宽两头不讨好）。
+    var topBarHeightPx by remember { mutableStateOf(0) }
+    val density = LocalDensity.current
+    val statusCardTopPad = with(density) {
+        val dockGeo = dockTopBarGeometry(LocalMuseAppearance.current.settings.dockStyleTopBar)
+        (dockGeo.topMarginDp.dp.toPx() + topBarHeightPx).toDp() + 4.dp
+    }
     val foldHaptic = rememberMuseFoldHaptics()
     // 状态卡缩放弹簧（foldSpringSpec 纯函数钉参数，iOS 组件上下切换口径）。
     val statusCardScale by animateFloatAsState(
@@ -276,6 +287,27 @@ fun AiChatScreen(
             allowActions = true,
             bubble = museBubbleEnabled,
         )
+    }
+    // v7.1.5 闹钟：扫描 alarm 消息 → parseAlarmText → setAlarmClock 注册
+    // → prefs 记已处理 id 防重复（幂等：消息刷新/重装只注册一次）。
+    LaunchedEffect(uiState.messages) {
+        val processed = processedAlarmIds(context)
+        uiState.messages
+            .filter { it.type == "alarm" && it.id !in processed }
+            .forEach { message ->
+                parseAlarmText(message.text)?.let { (tsMs, label) ->
+                    registerAlarmClock(
+                        context,
+                        AlarmEntry(
+                            id = message.id,
+                            tsMs = tsMs,
+                            label = label,
+                        ),
+                    )
+                }
+                // 解析失败也标记已处理（不重扫坏行，不崩）。
+                markAlarmProcessed(context, message.id)
+            }
     }
     // 流式展开循环：每 45ms 多显示一步；停止键/到头即停。
     LaunchedEffect(controller.streamingMessageId) {
@@ -491,6 +523,10 @@ fun AiChatScreen(
         // 留白与渐隐带一起变长，键盘收起时恢复底栏玻璃高度。
         val chatListModifier = Modifier
             .fillMaxSize()
+            // v7.1.2 step3：聊天流挂 hazeSource——顶栏胶囊 / 底部输入胶囊 /
+            // 状态栏带的 LiquidGlassBox 真实 backdrop 模糊现在采到的是滚动的
+            // 消息本体（此前只采页面地面墙纸，滚过的文字没有被玻璃实时抹开）。
+            .museHazeSource()
             .museBounceOverscroll(bounceOffsetPx = chatBouncePx)
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
@@ -523,8 +559,11 @@ fun AiChatScreen(
             appearance.settings.navBarHover && !appearance.settings.floatBottomBar,
         )
         val listBottomPadDp = chatListBottomPadDp(imeTopPx, navBottomPx, densityNow, listGeometry.listExtraPadDp)
+        // v7.1.4：顶栏胶囊实际高度 = CHAT_LIST_TOP_PAD + 顶栏行上下 padding
+        // 10dp*2；dock 胶囊还会再悬浮 6dp，这里多补 10dp 让首行落在胶囊下缘
+        // 之外（64+10=74dp ≈ 6+10+48+10），首行不再被顶栏压住。
         val chatListPadding = PaddingValues(
-            top = CHAT_LIST_TOP_PAD.dp + WindowInsets.statusBars
+            top = (CHAT_LIST_TOP_PAD + 10).dp + WindowInsets.statusBars
                 .asPaddingValues().calculateTopPadding(),
             bottom = listBottomPadDp.coerceAtLeast(0).dp,
             start = if (appearance.settings.floatBottomBar) 10.dp else 0.dp,
@@ -595,6 +634,15 @@ fun AiChatScreen(
                                 if (message.from == "system") {
                                     // TG service message: centered pill, no bubble/label.
                                     MuseServicePill(message.text, Modifier.padding(vertical = 6.dp))
+                                } else if (message.type == "alarm") {
+                                    // v7.1.5 闹钟消息：系统提示行（居中胶囊，不进
+                                    // 气泡/Markdown 渲染链路，坏行也不崩）。
+                                    MuseServicePill(
+                                        parseAlarmText(message.text)
+                                            ?.let { (tsMs, label) -> alarmNoticeLine(tsMs, label) }
+                                            ?: "闹钟消息（格式异常）",
+                                        Modifier.padding(vertical = 6.dp),
+                                    )
                                 } else {
                                     val mine = message.from == "user"
                                     var menuOpen by remember(message.id) { mutableStateOf(false) }
@@ -676,6 +724,14 @@ fun AiChatScreen(
                                                         color = if (mine) Color.White else palette.text,
                                                     )
                                                 }
+                                            } else if (message.type == "voice" && message.file != null) {
+                                                // v7.1.2 step4：语音条气泡（深浅双模式玻璃，
+                                                // 播放/暂停 + 波形 + 秒数）；任何 sender 都渲染
+                                                //（spec 口径），只有 Muse 才会正常发出。
+                                                MuseVoiceBar(
+                                                    fileName = message.file,
+                                                    mine = mine,
+                                                )
                                             } else if (!mine && message.type == "text") {
                                                 // Muse/接待员回复：Markdown 渲染。流式展开
                                                 // 中只显示已展开的部分 + 光标。
@@ -702,9 +758,15 @@ fun AiChatScreen(
                                                 // and no fake double-check read receipt.
                                                 // Tick only once SENT: SENDING/FAILED is
                                                 // shown in the status line below the bubble.
-                                                val body = if (message.type == "file") {
-                                                    "文件：${message.text}（${message.size / 1024} KB）"
-                                                } else message.text
+                                                val body = when (message.type) {
+                                                    // v7.1.2 step4：type="voice" 但 file 缺失 →
+                                                    // 文字回退（不崩），有 file 走上面的 MuseVoiceBar。
+                                                    "voice" ->
+                                                        "🎤 语音消息${if (message.text.isBlank()) "" else "：${message.text}"}"
+                                                    "file" ->
+                                                        "文件：${message.text}（${message.size / 1024} KB）"
+                                                    else -> message.text
+                                                }
                                                 val metaColor = if (mine)
                                                     Color.White.copy(alpha = 0.8f)
                                                 else palette.faint
@@ -795,22 +857,29 @@ fun AiChatScreen(
                                             }
                                         }
                                     } else {
-                                        // 助手回复：无气泡，直接铺在背景上；长按菜单与用户消息一致。
+                                        // v7.1.2 step3：助手回复也上玻璃气泡（MuseBubble
+                                        // mine=false，card 玻璃底 + 高光描边）；markdown /
+                                        // 长按菜单 / 左滑回复全部保持不变。
                                         // v6.2 左滑回复（Element X 结构），同自己消息。
                                         SwipeReplyContainer(
                                             Alignment.CenterStart,
                                             onReply = { startReply(message) },
                                         ) {
-                                        @OptIn(ExperimentalFoundationApi::class)
                                         Box(
                                             Modifier.fillMaxWidth()
-                                                .padding(top = layout.topGapDp.dp, start = 6.dp, end = 6.dp)
-                                                .combinedClickable(
+                                                .padding(top = layout.topGapDp.dp, start = 6.dp, end = 6.dp),
+                                        ) {
+                                            @OptIn(ExperimentalFoundationApi::class)
+                                            MuseBubble(
+                                                mine = false,
+                                                tail = layout.showTail,
+                                                modifier = Modifier.combinedClickable(
                                                     onClick = {},
                                                     onLongClick = { menuOpen = true },
                                                 ),
-                                        ) {
-                                            messageBody()
+                                            ) {
+                                                messageBody()
+                                            }
                                             DrawerMenu(
                                                 expanded = menuOpen,
                                                 onDismiss = { menuOpen = false },
@@ -976,8 +1045,11 @@ fun AiChatScreen(
         // 组件上下切换口径）；再点收起。未展开时完全不占位（AnimatedVisibility
         // 折叠态不参与布局），聊天列表首屏与 v7.0 小任务8 之前一致。
         // 展开态数据源零改动：connected/checking/会话/消息数同 v7.0 小任务8。
-        val statusCardTopPad = 64.dp + WindowInsets.statusBars.asPaddingValues()
-            .calculateTopPadding() + 6.dp
+        // v7.1.1 修正：展开卡顶距 64dp→104dp（避开顶栏胶囊下缘）。
+        // v7.1.2 step2a2：改为自适应——顶距 = 顶栏胶囊实测高度 + topMargin
+        // + 4dp 呼吸间距（顶部 ~10px 级间距随设备/状态栏/dock 开关变化），
+        // 移除固定 104dp（MIX4 与胶囊重叠、Mi10 又离得太远，两头翻车）。
+        // statusCardTopPad 定义在状态卡状态区（顶部），量高在下方 MinimalChatTopBar。
         AnimatedVisibility(
             visible = statusCardExpanded,
             enter = slideInVertically(
@@ -1043,6 +1115,9 @@ fun AiChatScreen(
             onNewChat = onNewChat ?: { controller.newSession(); Unit },
             statusCardExpanded = statusCardExpanded,
             onToggleStatusCard = ::toggleStatusCard,
+            // v7.1.2 step2a2：量出顶栏（状态栏带 + dock 胶囊）真实高度，
+            // 展开状态卡顶距据此自适应，不再固定 104dp。
+            modifier = Modifier.onSizeChanged { topBarHeightPx = it.height },
         )
         Column(
             Modifier.align(Alignment.BottomCenter)
@@ -1129,6 +1204,7 @@ private fun MinimalChatTopBar(
     // 持有传入（药丸与状态卡分离在两个 composable，状态单源）。
     statusCardExpanded: Boolean = false,
     onToggleStatusCard: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     val palette = LocalMuseAppearance.current.palette
     val appearance = LocalMuseAppearance.current
@@ -1148,7 +1224,7 @@ private fun MinimalChatTopBar(
         // v6.4 L2：顶栏胶囊层压在聊天流之上（L0 画布 < L1 列表/气泡 < L2 胶囊）。
         // 根 Box 全屏后这里是一个 BoxScope 子项，TopStart 对齐为默认；
         // zIndex 1 = L2 玻璃胶囊层（L1 聊天流 0f 之上，L3 抽屉 3f 之下）。
-        modifier = Modifier.fillMaxWidth().zIndex(1f)
+        modifier = modifier.fillMaxWidth().zIndex(1f)
             // v7.0.2 截图问题2（手势区横线）：手势导航 inset 由本胶囊
             // 自己吸收（navigationBarsPadding 在胶囊内），不再在输入胶囊
             // 之外再垫一层——之前两层各吸收一次 inset，输入胶囊下缘多出
@@ -1163,8 +1239,8 @@ private fun MinimalChatTopBar(
     Row(
         Modifier.fillMaxWidth().statusBarsPadding()
             // v7.1.1 悬浮大胶囊：内部横向 8dp（外层已有 12dp 悬浮边距）、
-            // 纵向 10dp——比通屏条更高更饱满，类 iPhone Dock 底栏体量。
-            .padding(horizontal = 8.dp, vertical = 10.dp),
+            // 纵向 6dp（由 10dp 收紧，缩小 dock 高度）。
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onOpenDrawer != null) {
@@ -1206,25 +1282,13 @@ private fun MinimalChatTopBar(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = palette.text,
+                    // v7.1.1：标题占满剩余宽度且超长省略，防挤压右侧新建按钮。
+                    // 原标题 Row 内 statusOk 绿点光晕 Box 已删除（与状态药丸
+                    // 内 9dp 绿点重复重叠），药丸绿点保留。
+                    modifier = Modifier.weight(1f, fill = false),
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                if (statusOk != null) {
-                    Spacer(Modifier.size(10.dp))
-                    // 隧道微光点（v7.1.1 放大）：实心点 + 一圈淡色光晕。
-                    Box(contentAlignment = Alignment.Center) {
-                        Box(
-                            Modifier.size(20.dp).clip(CircleShape)
-                                .background(
-                                    (if (statusOk) palette.ok else palette.danger).copy(alpha = 0.25f),
-                                    CircleShape,
-                                ),
-                        )
-                        Box(
-                            Modifier.size(12.dp).clip(CircleShape)
-                                .background(if (statusOk) palette.ok else palette.danger, CircleShape),
-                        )
-                    }
-                }
             }
             if (subtitle != null) {
                 Text(
@@ -1435,7 +1499,13 @@ internal fun HomeStatusCard(
         connected -> palette.ok
         else -> palette.danger
     }
-    Box(modifier.clip(RoundedCornerShape(palette.defaultRadius.dp))) {
+    // v7.1.1：HomeStatusCard 原非 LiquidGlassBox，外包一层液态玻璃（同圆角），
+    // 与顶栏/输入栏材质统一；内部背景图/贴纸/半透明卡片底保持原样。
+    LiquidGlassBox(
+        shape = RoundedCornerShape(palette.defaultRadius.dp),
+        modifier = modifier,
+    ) {
+        Box(Modifier.clip(RoundedCornerShape(palette.defaultRadius.dp))) {
         if (bgBitmap != null) {
             Image(
                 bitmap = bgBitmap.asImageBitmap(),
@@ -1524,6 +1594,7 @@ internal fun HomeStatusCard(
                     placed.forEach { (i, px, py) -> placeables[i].place(px, baseY + py) }
                 }
             }
+        }
         }
     }
 }

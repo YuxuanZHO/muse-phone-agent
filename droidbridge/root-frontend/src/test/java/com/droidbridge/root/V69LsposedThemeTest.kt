@@ -88,10 +88,10 @@ class V69LsposedThemeTest {
 
     @Test
     fun blurRadius_mapsStrengthAndClamps() {
-        assertEquals(22f, liquidGlassBlurRadius(0f).value, 0.0001f)
-        assertEquals(40f, liquidGlassBlurRadius(1f).value, 0.0001f)
-        assertEquals(40f, liquidGlassBlurRadius(2f).value, 0.0001f)
-        assertEquals(22f, liquidGlassBlurRadius(-1f).value, 0.0001f)
+        assertEquals(14f, liquidGlassBlurRadius(0f).value, 0.0001f)
+        assertEquals(24f, liquidGlassBlurRadius(1f).value, 0.0001f)
+        assertEquals(24f, liquidGlassBlurRadius(2f).value, 0.0001f)
+        assertEquals(14f, liquidGlassBlurRadius(-1f).value, 0.0001f)
     }
 
     @Test

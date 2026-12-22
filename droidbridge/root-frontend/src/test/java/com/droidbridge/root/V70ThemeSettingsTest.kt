@@ -243,10 +243,67 @@ class V70ThemeSettingsTest {
     @Test
     fun v70_cardOpacitySlider_matchesPreviewFormula() {
         // 预览图卡片与真机 MuseCard 同用 museCardFillAlphaV70。
+        // v7.1.2 step2：museCardFillAlpha 深浅统一玻璃（下限 0.45 上限深 0.75/浅 0.72），
+        // 滑杆仍是乘性因子——低滑杆更透、高滑杆更实，关系断言保持。
         val a = museCardFillAlphaV70(false, 0.6f, 0.2f, true, 0.6f)
         val b = museCardFillAlphaV70(false, 0.6f, 0.2f, true, 1f)
         assertTrue(a < b) // 不透明度滑杆调低 → 卡片更透
-        assertEquals(0.15f, museCardFillAlphaV70(true, 0.6f, 0.2f, true, 0.1f), 0.0001f) // 深色底线
+        assertEquals(0.04f, museCardFillAlphaV70(true, 0.6f, 0.2f, true, 0.1f), 0.0001f) // 深色底线
+    }
+
+    // ── v7.1.2 step4：语音条纯函数 ─────────────────────────────────────
+
+    @Test
+    fun v712_voiceWaveAmplitude_isDeterministicAndBounded() {
+        val s1 = (0 until 18).map { voiceWaveAmplitude(12345, it) }
+        val s2 = (0 until 18).map { voiceWaveAmplitude(12345, it) }
+        assertEquals(s1, s2) // 同 seed 同形状（确定性，不闪变）
+        val s3 = (0 until 18).map { voiceWaveAmplitude(54321, it) }
+        assertTrue(s1 != s3) // 不同 seed 形状不同
+        s1.forEach { assertTrue(it in 0.25f..1f) } // 振幅有界
+    }
+
+    @Test
+    fun v712_voiceWaveSeed_isStableAndNonZero() {
+        assertEquals(voiceWaveSeed("a.ogg", 100L), voiceWaveSeed("a.ogg", 100L))
+        assertTrue(voiceWaveSeed("a.ogg", 100L) > 0)
+        assertTrue(voiceWaveSeed("", 0L) > 0) // 空输入也不落 0
+    }
+
+    @Test
+    fun v712_voiceDurationText_formatsSecondsAndMinutes() {
+        assertEquals("0″", voiceDurationText(0))
+        assertEquals("0″", voiceDurationText(-3))
+        assertEquals("12″", voiceDurationText(12))
+        assertEquals("59″", voiceDurationText(59))
+        assertEquals("1:05", voiceDurationText(65))
+        assertEquals("10:00", voiceDurationText(600))
+    }
+
+    @Test
+    fun v712_voiceDurationFallback_estimatesFromBytes() {
+        assertEquals(1, voiceDurationFallbackSec(0L)) // 下限 1s
+        assertEquals(1, voiceDurationFallbackSec(1024L))
+        assertEquals(50, voiceDurationFallbackSec(102400L)) // ≈2KB/s
+        assertEquals(600, voiceDurationFallbackSec(10_000_000L)) // 上限 600s
+    }
+
+    @Test
+    fun v712_voiceBarsPlayed_mapsProgressToBars() {
+        assertEquals(0, voiceBarsPlayed(0f))
+        assertEquals(9, voiceBarsPlayed(0.5f))
+        assertEquals(18, voiceBarsPlayed(1f))
+        assertEquals(0, voiceBarsPlayed(-0.2f)) // 越界钳制
+        assertEquals(18, voiceBarsPlayed(1.5f))
+    }
+
+    @Test
+    fun v712_museGlassPressTargetScale_springFeedback() {
+        // step3 玻璃触按反馈：按住 0.97、松手/禁用 1f（弹簧回弹由 Compose 动画侧执行）。
+        assertEquals(0.97f, museGlassPressTargetScale(true, true), 0.001f)
+        assertEquals(1f, museGlassPressTargetScale(false, true), 0.001f)
+        assertEquals(1f, museGlassPressTargetScale(true, false), 0.001f)
+        assertEquals(0.97f, MUSE_GLASS_PRESS_SCALE, 0.001f)
     }
 
     @Test

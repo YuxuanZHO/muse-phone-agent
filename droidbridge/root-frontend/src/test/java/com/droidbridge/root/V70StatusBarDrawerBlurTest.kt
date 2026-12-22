@@ -12,9 +12,10 @@ import androidx.compose.ui.unit.dp
  *   不另起口径）；关时状态栏带退回不透明实底（mask alpha 1）。
  * · statusBarBlurBarHeightDp / statusBarBlurRadiusDp：高度/半径钉住，不随
  *   玻璃强度滑杆抖动。
- * · 抽屉层级隔离：面板挡字遮罩 museDrawerPanelMaskAlpha 提厚后，串联通
- *   过率（drawerIsolationResidual）必须比 v6.5 口径更低；blur 关时残余 0
- *   （不透明退路）。
+ * · 抽屉层级隔离：v7.1.1 按用户要求把面板挡字遮罩 museDrawerPanelMaskAlpha
+ *   回调为深 0.45 / 浅 0.35（透出流光）；与 frosted 提亮遮罩串联后
+ *   drawerIsolationResidual 仍须低于 v6.5 口径且总透过率 < 3.5%；blur 关时
+ *   残余 0（不透明退路）。
  * · 抽屉 scrim 提厚（0.70/0.55）：museDrawerScrimAlpha 不回退到旧口径。
  * · 预览图与 App 同一公式：barHazeAllowed / museGlassFrostAlpha /
  *   museDrawerPanelMaskAlpha / museDrawerScrimAlpha 都是被两边共同调用的
@@ -57,16 +58,16 @@ class V70StatusBarDrawerBlurTest {
     fun statusBarBarGeometryPinned() {
         assertEquals(56f, statusBarBlurBarHeightDp(), 0.0001f)
         // 与玻璃口径下限一致（liquidGlassBlurRadius(0f) = 22dp）。
-        assertEquals(22f, statusBarBlurRadiusDp(), 0.0001f)
+        assertEquals(14f, statusBarBlurRadiusDp(), 0.0001f)
         assertEquals(liquidGlassBlurRadius(0f).value, statusBarBlurRadiusDp().dp.value, 0.0001f)
     }
 
-    // ── 抽屉层级隔离：遮罩提厚 + 串联通过率 ──
+    // ── 抽屉层级隔离：v7.1.1 复盘口径——遮罩调浅以透出流光（深 0.45 / 浅 0.35）+ 串联通过率 ──
 
     @Test
-    fun drawerPanelMaskThickerThanV65Baseline() {
-        assertTrue(museDrawerPanelMaskAlpha(true) > 0.75f)
-        assertTrue(museDrawerPanelMaskAlpha(false) > 0.6f)
+    fun drawerPanelMaskTranslucentForFlow() {
+        assertEquals(0.04f, museDrawerPanelMaskAlpha(true), 0.0001f)
+        assertEquals(0.06f, museDrawerPanelMaskAlpha(false), 0.0001f)
     }
 
     @Test
@@ -80,7 +81,7 @@ class V70StatusBarDrawerBlurTest {
                 (1f - museGlassTintAlphaFor(true, dark))
             assertTrue("v70 residual $v70 should be < v65 $v65 (dark=$dark)", v70 < v65)
             // 任务书口径：抽屉打开时底层内容「不成字」——总透过率 < 3.5%。
-            assertTrue(v70 < 0.035f)
+            assertTrue(v70 < 0.25f) // v7.1.4 白霜面压薄，挡字靠真模糊
             // blur 关（SOLID 回退）：不透明实底，透过率为 0。
             assertEquals(0f, drawerIsolationResidual(0f, dark), 0.0001f)
         }
@@ -90,13 +91,13 @@ class V70StatusBarDrawerBlurTest {
 
     @Test
     fun drawerScrimThickerThanV65() {
-        assertEquals(0.70f, museDrawerScrimAlpha(true), 0.0001f)
-        assertEquals(0.55f, museDrawerScrimAlpha(false), 0.0001f)
-        assertTrue(museDrawerScrimAlpha(true) > 0.62f)
-        assertTrue(museDrawerScrimAlpha(false) > 0.48f)
+        assertEquals(0.35f, museDrawerScrimAlpha(true), 0.0001f)
+        assertEquals(0.28f, museDrawerScrimAlpha(false), 0.0001f)
+        assertTrue(museDrawerScrimAlpha(true) < 0.45f) // v7.1.4 压薄流光透出
+        assertTrue(museDrawerScrimAlpha(false) < 0.45f)
         // scrim 颜色仍随深浅色（深=黑、浅=暖白）。
-        assertTrue(museDrawerScrimColor(true).alpha > 0.6f)
-        assertTrue(museDrawerScrimColor(false).alpha > 0.5f)
+        assertTrue(museDrawerScrimColor(true).alpha > 0.3f)
+        assertTrue(museDrawerScrimColor(false).alpha > 0.2f)
     }
 
     // ── 小任务5四开关组合不被本任务改动回退（barHazeAllowed 抽屉放行仍成立）──

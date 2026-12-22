@@ -1,0 +1,11 @@
+# Step4: voice bar + screenshot gate + unit tests + version 7.1.2
+
+Workspace /home/hatch/workspace/phone-agent, kt in droidbridge/root-frontend/src/main/java/com/droidbridge/root/
+Glass steps done. Locked PrivateChannelStore.kt: ChatMessage.type is String, file/size fields exist - voice uses type="voice", file=<audio filename in chat/files>, text=caption/transcript optional. Do NOT edit locked files.
+
+1. Voice bar UI (AiChatUi.kt or new VoiceBar.kt): message.type=="voice" && file!=null renders glass voice bubble: play/pause button, waveform bars (derive deterministic amplitudes from file bytes/name hash if no waveform data), duration seconds (MediaMetadataRetriever/MediaPlayer duration), tap toggles play/pause with progress (played bars highlighted), release player on dispose/complete. Only Muse replies normally; render for any sender. Missing file -> show text fallback, no crash. Glass style consistent, touch spring feedback.
+2. Cloud send path: channel_call.py send currently file='' size=0. Add optional --file <local audio path> that uploads/copies via existing channel mechanism if supported; inspect channel_call.py + how image/file attachments reach phone (search workspace). If no existing upload path, document exact gap in report and implement App-side + message-json side (send-json with type/file/size) so a file already in chat/files plays. Do not invent new external connections.
+3. Screenshot gate: add V712ScreenshotTest (Robolectric like V705ScreenshotTest) rendering settings, drawer, chat pages x dark/light -> screenshots-v712/{settings,drawer,chat}-{dark,light}.png. Construct pages with existing test fakes/controllers; if a page cannot construct in JVM, render its main card components and note in report. Include a voice-bar bubble in chat shot if feasible via fake message, else separate component shot voice-{dark,light}.png.
+4. Update unit test assertions pinning old opaque cardAlpha/dark=1f/panel opaque (V64DarkHierarchyTest, V70ThemeSettingsTest, others grep) to new glass values. Add pure-function tests for museGlassPressTargetScale / voice duration format if added.
+5. Version 7.1.2: droidbridge/rust/Cargo.toml version="7.1.2" (versionCode derived 7102000, verify build.gradle.kts check).
+Append report step4 + tick checklist. No gradle run (supervisor runs), no packaging.
