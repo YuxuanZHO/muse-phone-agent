@@ -288,26 +288,19 @@ fun AiChatScreen(
             bubble = museBubbleEnabled,
         )
     }
-    // v7.1.5 闹钟：扫描 alarm 消息 → parseAlarmText → setAlarmClock 注册
-    // → prefs 记已处理 id 防重复（幂等：消息刷新/重装只注册一次）。
+    // v7.1.6 闹钟摄入：改走 AlarmIngest.ingestMessages（协议解析/revision 仲裁/
+    // 隔离/NACK/reconcile 集中在 AlarmIngest.kt）。聊天页刷新只是触发点之一
+    // （启动 RootUi / 开机 BootReceiver 也触发），不再唯一。
+    // ACK/NACK（type=alarm_ack/alarm_nack）系统消息不渲染气泡、不触发新 ACK。
     LaunchedEffect(uiState.messages) {
-        val processed = processedAlarmIds(context)
-        uiState.messages
-            .filter { it.type == "alarm" && it.id !in processed }
-            .forEach { message ->
-                parseAlarmText(message.text)?.let { (tsMs, label) ->
-                    registerAlarmClock(
-                        context,
-                        AlarmEntry(
-                            id = message.id,
-                            tsMs = tsMs,
-                            label = label,
-                        ),
-                    )
-                }
-                // 解析失败也标记已处理（不重扫坏行，不崩）。
-                markAlarmProcessed(context, message.id)
-            }
+        ingestAlarmMessages(context, uiState.messages)
+        // v7.1.6 P0-2：voice_ack 随闹钟 outbox 一起补 drain（真发兜底）。
+        runCatching { drainAlarmOutbox(context) }
+    }
+    LaunchedEffect(Unit) {
+        // 启动对账兜底：本进程已注册集合可能有 App 启动前的注册（同进程重进聊天页）。
+        runAlarmReconcile(context)
+        drainAlarmOutbox(context)
     }
     // 流式展开循环：每 45ms 多显示一步；停止键/到头即停。
     LaunchedEffect(controller.streamingMessageId) {
@@ -634,6 +627,9 @@ fun AiChatScreen(
                                 if (message.from == "system") {
                                     // TG service message: centered pill, no bubble/label.
                                     MuseServicePill(message.text, Modifier.padding(vertical = 6.dp))
+                                } else if (message.type == "alarm_ack" || message.type == "alarm_nack") {
+                                    // v7.1.6：ACK/NACK 反向系统消息不渲染任何气泡
+                                    // （护栏 4：ACK≠已响铃，不触发新 ACK）。
                                 } else if (message.type == "alarm") {
                                     // v7.1.5 闹钟消息：系统提示行（居中胶囊，不进
                                     // 气泡/Markdown 渲染链路，坏行也不崩）。

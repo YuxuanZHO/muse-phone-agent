@@ -2,6 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- v7.1.6 第 6 项 GitHub 更新检查（可选）：只访问 GitHub API/Release 资产，无遥测。 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 更新 APK 走系统安装确认，需要允许安装未知来源应用（用户手动确认）。 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- v7.1.2 壁纸权限申请修复：v7.0 起壁纸真实显示/取色走 WallpaperManager
          （peekDrawable/getWallpaperColors）。部分 ROM（MIUI/HyperOS 等）对
@@ -100,5 +104,15 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+        <!-- v7.1.6 第 6 项：更新 APK 走系统安装确认（只读授权 filesDir/updates）。 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.updates"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_file_paths" />
+        </provider>
     </application>
 </manifest>

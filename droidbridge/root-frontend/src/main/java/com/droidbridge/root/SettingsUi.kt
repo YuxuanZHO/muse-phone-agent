@@ -54,6 +54,7 @@ internal enum class SettingPage(val title: String, val subtitle: String) {
     Appearance("外观", "明暗模式 · 圆角 · 玻璃模糊 · 强调色"),
     Pairing("设备配对", "6 位配对码 · 输入正确即配对"),
     Tailscale("Tailscale 隧道", "auth key · 加入状态 · 日志"),
+    Update("检查更新", "GitHub Releases · 可选 · 不强制升级"),
 }
 
 /**
@@ -194,6 +195,10 @@ internal fun GroupedSettingsPage(
             SettingsGroupBlock("数据与关于") {
                 MuseRow(R.drawable.ic_storage, "数据", subtitle = "运行时数据与清理") { open(Data) }
                 MuseRow(
+                    R.drawable.ic_system_update, "检查更新",
+                    subtitle = "当前 v$versionName · 可选，不会强制升级",
+                ) { open(SettingDetail(SettingPage.Update.name)) }
+                MuseRow(
                     R.drawable.ic_info, "关于",
                     subtitle = "Muse节点 v$versionName", divider = false,
                 ) { open(About) }
@@ -289,6 +294,11 @@ internal fun SettingDetailPage(page: SettingPage, themeSettings: ThemeSettings, 
                 SettingPage.Appearance -> V70AppearanceSection(themeSettings, Modifier.fillMaxWidth())
                 SettingPage.Pairing -> PairingSection(Modifier.fillMaxWidth())
                 SettingPage.Tailscale -> TailscaleAuthKeySection(Modifier.fillMaxWidth())
+                // v7.1.6 第 6 项：GitHub 更新检查（可选，绝不强制；可关闭自动检查/跳过版本/稍后提醒）。
+                SettingPage.Update -> UpdateSettingsSection(
+                    versionName = BuildConfig.VERSION_NAME,
+                    versionCode = BuildConfig.VERSION_CODE.toLong(),
+                )
             }
             Spacer(Modifier.size(28.dp))
         }

@@ -75,10 +75,20 @@ fun ChatDiagnosticsPage(
     var poolFailover by remember { mutableStateOf<PoolFailoverResult?>(null) }
     var failoverRunning by remember { mutableStateOf(false) }
     var probingKeyId by remember { mutableStateOf<String?>(null) }
+    // v7.1.6 P1-3：闹钟健康自检（非锁定页入口；notifications/全屏意图/精确闹钟/
+    // 勿扰/白名单/已注册数/语音索引/隔离区/全屏链路完整性）。
+    var alarmHealth by remember { mutableStateOf<List<HealthItem>?>(null) }
+    var healthChecking by remember { mutableStateOf(false) }
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     LaunchedEffect(Unit) {
         val baseUrl = withContext(Dispatchers.IO) { readAgentPoolBaseUrl() }
         poolBaseUrl = baseUrl
         poolSnapshot = fetchPoolSnapshot(baseUrl)
+    }
+    LaunchedEffect(Unit) {
+        healthChecking = true
+        alarmHealth = withContext(Dispatchers.IO) { collectAlarmHealth(appContext) }
+        healthChecking = false
     }
     val palette = LocalMuseAppearance.current.palette
 
@@ -257,6 +267,48 @@ fun ChatDiagnosticsPage(
                             style = MaterialTheme.typography.bodySmall, color = palette.subText,
                         )
                     }
+                }
+            }
+            DiagnosticsCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    DiagnosticsSectionTitle("闹钟健康自检")
+                    Text(
+                        "到点能不能响、会不会翻屏、语音与隔离区状态——缺权限/缺环直接点名，不静默。",
+                        style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.4.sp),
+                        color = palette.subText,
+                    )
+                    val items = alarmHealth
+                    if (items == null) {
+                        Text(
+                            if (healthChecking) "检测中…" else "尚未检测",
+                            style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.4.sp),
+                            color = palette.subText,
+                        )
+                    } else {
+                        items.forEach { item ->
+                            Text(
+                                (if (item.ok) "✓ " else "✗ ") + item.detail,
+                                style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 22.4.sp),
+                                color = if (item.ok) palette.ok else palette.danger,
+                                modifier = Modifier.testTag("diagnostics:alarm-health-${item.key}"),
+                            )
+                        }
+                    }
+                    MuseButton(
+                        onClick = {
+                            if (healthChecking) return@MuseButton
+                            healthChecking = true
+                            scope.launch {
+                                alarmHealth = withContext(Dispatchers.IO) { collectAlarmHealth(appContext) }
+                                healthChecking = false
+                            }
+                        },
+                        enabled = !healthChecking,
+                        modifier = Modifier.testTag("diagnostics:alarm-health-refresh"),
+                    ) { Text(if (healthChecking) "检测中…" else "重新自检") }
                 }
             }
             KeyPoolDiagnosticsSection(

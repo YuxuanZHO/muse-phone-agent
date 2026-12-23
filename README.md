@@ -4,7 +4,7 @@
 
 ## 项目是什么
 
-Muse 节点（Muse Phone Agent）是基于 DroidBridge 的自研 Android 应用 + Magisk 模块：在自有的 root Android 备用机上运行本机 MCP 服务器，让云端 AI 会话（Muse）通过私有 Tailscale（tsnet）隧道，在明确授权范围内操作手机。当前版本为 **v7.1.5**（`droidbridgeVersionName=7.1.5` / `droidbridgeVersionCode=7105000`，Rust workspace 版本 7.1.5）。
+Muse 节点（Muse Phone Agent）是基于 DroidBridge 的自研 Android 应用 + Magisk 模块：在自有的 root Android 备用机上运行本机 MCP 服务器，让云端 AI 会话（Muse）通过私有 Tailscale（tsnet）隧道，在明确授权范围内操作手机。当前版本为 **v7.1.6**（`droidbridgeVersionName=7.1.6` / `droidbridgeVersionCode=7106000`，Rust workspace 版本 7.1.6）。
 
 - 包名：`com.droidbridge.root`；Magisk 模块 id：`muse-phone-agent`
 - 技术栈：Kotlin（Compose）+ Rust + Go（tsnet 侧车）+ Python 辅助脚本
@@ -29,7 +29,10 @@ Android / root 能力（控件树、截图、命令、通知、文件、剪贴�
 
 - **私密频道**：云端会话与手机之间的消息、文件传输，支持 direct / receptionist 两种模式。
 - **语音条**：支持语音消息；Muse 回复可附音频附件，聊天中点按播放。
-- **云端来电式闹钟**：云端设置时间后，手机本地保存、到点全屏来电页响铃与震动；断网仍可响，重启可恢复。
+- **云端来电式闹钟**：云端设置时间后，手机本地保存、到点全屏来电页响铃与震动；断网仍可响，重启可恢复。闹钟协议带 `alarm_id` / `revision` 字段，支持取消与改时操作，解析层相互隔离，坏指令不影响既有闹钟。
+- **语音 manifest 哈希对账**：语音条目与 manifest 按 SHA-256 哈希对账，缺失或损坏的音频自动标记并按策略重试导入，不假装成功。
+- **健康自检**：闹钟与语音子系统周期自检，异常项（权限缺失、文件缺失、调度失效）可在诊断页定位。
+- **GitHub 更新检查**：检查 GitHub Releases 获取新版本；更新提示可选不强制，可关闭、可跳过；APK 与模块 zip 成对下载并做哈希校验后才进入安装流程。
 
 **配对方式**：手机端生成 6 位配对码，由设备主人念给 Muse；配对码本身即本次配对的批准，无需在云端留存长期密钥。
 

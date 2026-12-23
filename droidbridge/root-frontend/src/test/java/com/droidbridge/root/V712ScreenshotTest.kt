@@ -31,7 +31,8 @@ import org.robolectric.annotation.GraphicsMode
  * v7.1.2 step4 截图门：设置页 / 抽屉 / 聊天主页 × 深/浅 = 6 张，
  * 另加语音条组件深/浅 2 张（假数据渲染验收 UI；真实播放真机验）。
  * v7.1.5 step4c：加来电页 AlarmCallScreen 深/浅 2 张（共 10 张）。
- * 输出 screenshots-v715/{settings,drawer,chat,voice,alarm}-{dark,light}.png。
+ * 输出 screenshots-v716/{settings,drawer,chat,voice}-{dark,light}.png + alarm-dark.png
+ * （v7.1.6 P3a：来电页固定深底，alarm-light 非有效浅色证据，已删该用例）。
  * 已知 JVM 假象：玻璃胶囊白条（Haze 实时模糊 JVM 无 GPU 路径）；本门
  * 验收点是卡片半透明（浅色卡不再纯白实块），不破坏 V705ScreenshotTest。
  */
@@ -52,8 +53,8 @@ class V712ScreenshotTest {
         }
         composeRule.waitForIdle()
         val bitmap = composeRule.onRoot().captureToImage().asAndroidBitmap()
-        File("/home/hatch/workspace/phone-agent/screenshots-v715").apply { mkdirs() }
-        FileOutputStream(File("/home/hatch/workspace/phone-agent/screenshots-v715", name)).use {
+        File("/home/hatch/workspace/phone-agent/screenshots-v716").apply { mkdirs() }
+        FileOutputStream(File("/home/hatch/workspace/phone-agent/screenshots-v716", name)).use {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
         }
     }
@@ -131,6 +132,8 @@ class V712ScreenshotTest {
     @Test fun chatLight() = chatPage(false)
     @Test fun voiceDark() = voiceBarOnly(true)
     @Test fun voiceLight() = voiceBarOnly(false)
+    // v7.1.6 P3a 口径修正：来电页固定 night-veil 深底，不做浅色变体（见
+    // AlarmCallScreenPreview 注释）；原 alarmLight 与 alarmDark 逐字节相同
+    // （sha256 4fbd7f2f…），不是有效浅色证据，故删除 light 用例，仅保留深色。
     @Test fun alarmDark() = alarmPage(true)
-    @Test fun alarmLight() = alarmPage(false)
 }

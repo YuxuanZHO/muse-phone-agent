@@ -125,6 +125,25 @@ private fun NavigationRoot(state: RootUiState, viewModel: RootViewModel, graph: 
     // 同一实例（换会话/轮询状态不断）；隧道与 root 逻辑仍在各自原处。
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val chatController = remember(appContext) { ChatController(appContext) }
+    // v7.1.6 P0 闹钟触发点 2（App 启动）：期望状态对账 + outbox 补发。
+    // 聊天页刷新（AiChatUi）与开机 BootReceiver 是另两个触发点；这里保证
+    // 消息到达但用户没进聊天页时也能补注册漏的闹钟（自愈）。
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        runAlarmReconcile(appContext)
+        drainAlarmOutbox(appContext)
+        // v7.1.6 P0-2 语音对账（App 启动触发点）：收件音频补拷 + 哈希校验 +
+        // 孤儿恢复；daemon 启动扫描与 service.sh 开机补拷是另两个触发点。
+        runCatching { reconcileVoiceInbox(appContext) }
+        // v7.1.6 P1-3：启动对账 missed（过期未响）+ A15 音量异常恢复
+        // （响铃中进程被杀后，下次启动恢复原音量）。
+        runCatching { reconcileMissedAlarms(appContext) }
+        runCatching { restoreAlarmVolumeIfNeeded(appContext) }
+        // v7.1.6 第 6 项：启动节流自动查更新（24h 一次；可关闭；失败/404 静默不崩）。
+        // 绝不在启动时弹窗/强制升级；只缓存结果供设置页静默展示。
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { maybeAutoCheckUpdate(appContext) }
+        }
+    }
     // v6.8 键盘 bug 二：进设置（以及任何二级页）前收起输入法——二级页是
     // 全屏推入页，键盘悬在上面会顶住新页内容。抽屉入口与设置行都走这里。
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current

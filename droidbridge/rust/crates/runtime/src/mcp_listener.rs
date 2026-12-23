@@ -171,6 +171,9 @@ impl McpListener {
         };
         let token = TokenSlot::new(token, token_file);
         runtime.spawn(accept_loop(listener, Arc::new(facade), token.clone(), node));
+        // v7.1.6 P0-2: one-shot inbox reconciliation on daemon startup —
+        // re-copy + hash-verify inbox audio missed while the daemon was down.
+        runtime.spawn_blocking(|| channel::scan_inbox_audio());
         Ok(Self { runtime, token })
     }
 
@@ -377,6 +380,104 @@ mod channel {
         if let Err(e) = res {
             copy_log(&format!("copy {} to chat/files failed: {}", name, e));
         }
+    }
+
+    // v7.1.6 P0-2: voice manifest sidecar status. States mirror the App side
+    // (VoiceManifest.kt): GENERATED -> STAGED -> VERIFIED -> IMPORTED -> ACKED;
+    // RETRYABLE_FAILED; QUARANTINED (hash mismatch -> never import, alert only).
+    fn manifest_status(name: &str) -> Option<String> {
+        let path = PathBuf::from(WORKSPACE).join("收件").join(format!("{name}.manifest.json"));
+        let text = std::fs::read_to_string(path).ok()?;
+        let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+        Some(value.get("status")?.as_str()?.to_owned())
+    }
+
+    fn set_manifest_status(name: &str, status: &str) {
+        let path = PathBuf::from(WORKSPACE).join("收件").join(format!("{name}.manifest.json"));
+        let res = (|| -> std::io::Result<()> {
+            let text = std::fs::read_to_string(&path)?;
+            let mut value: serde_json::Value =
+                serde_json::from_str(&text).map_err(|e| std::io::Error::other(e.to_string()))?;
+            value["status"] = serde_json::json!(status);
+            std::fs::write(&path, serde_json::to_string(&value).map_err(|e| {
+                std::io::Error::other(e.to_string())
+            })?)
+        })();
+        if let Err(e) = res {
+            copy_log(&format!("manifest {name}: set status {status} failed: {}", e));
+        }
+    }
+
+    // v7.1.6 P0-2: sha256 of a file (streamed, 1MiB chunks).
+    fn sha256_of(path: &std::path::Path) -> Option<String> {
+        use sha2::{Digest, Sha256};
+        let bytes = std::fs::read(path).ok()?;
+        let digest: [u8; 32] = Sha256::digest(bytes).into();
+        Some(digest.iter().map(|b| format!("{b:02x}")).collect())
+    }
+
+    // v7.1.6 P0-2: manifest gate before the audio copy. Reads the sidecar,
+    // verifies the inbox file hash; only on a match runs the existing copy and
+    // advances STAGED -> VERIFIED. A mismatch leaves the audio OUT of chat/files,
+    // marks the manifest QUARANTINED and alerts via the copy log.
+    // Returns true when the audio was verified (or there is no manifest —
+    // legacy path keeps the v7.1.5 best-effort behaviour).
+    fn handle_voice_manifest(name: &str) -> bool {
+        let Some(status) = manifest_status(name) else {
+            return true; // no manifest sidecar: legacy path, unchanged
+        };
+        let _ = status; // presence check only; the fresh state write below is authoritative
+        let src = PathBuf::from(WORKSPACE).join("收件").join(name);
+        let verified = sha256_of(&src).is_some_and(|hash| {
+            let manifest = PathBuf::from(WORKSPACE).join("收件").join(format!("{name}.manifest.json"));
+            std::fs::read_to_string(manifest).ok().and_then(|text| {
+                serde_json::from_str::<serde_json::Value>(&text).ok()
+            }).and_then(|value| {
+                value.get("sha256")?.as_str().map(|expected| {
+                    expected.eq_ignore_ascii_case(&hash)
+                        && value.get("bytes").and_then(|b| b.as_u64())
+                            .is_none_or(|expected_len| expected_len == src.metadata().map(|m| m.len()).unwrap_or(0))
+                })
+            }).unwrap_or(false)
+        });
+        if verified {
+            set_manifest_status(name, "VERIFIED");
+            copy_audio_to_chat_files(name);
+            true
+        } else {
+            set_manifest_status(name, "QUARANTINED");
+            copy_log(&format!(
+                "manifest {name}: QUARANTINED (sha mismatch vs inbox file); audio NOT copied to chat/files"
+            ));
+            false
+        }
+    }
+
+    // v7.1.6 P0-2: daemon startup reconciliation. Scans 收件 for audio files and
+    // re-runs the manifest-gated copy for each one (idempotent: the copy itself
+    // skips when chat/files already has the same size). Called once when the
+    // listener starts serving; failures only log, never fail startup.
+    pub(crate) fn scan_inbox_audio() {
+        let dir = PathBuf::from(WORKSPACE).join("收件");
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if name.ends_with(".manifest.json") || name.ends_with(".part") {
+                continue;
+            }
+            if is_audio_name(name) {
+                let _ = handle_voice_manifest(name);
+            }
+        }
+        copy_log("scan_inbox_audio: startup reconciliation done");
     }
 
     fn json(status: StatusCode, body: String) -> Response<Full<Bytes>> {
@@ -668,7 +769,9 @@ mod channel {
                         if is_final {
                             let _ = std::fs::rename(&part, dir.join(&name));
                             // v7.1.5 1a: audio also lands in app chat/files (best-effort).
-                            if is_audio_name(&name) {
+                            // v7.1.6 P0-2: when a manifest sidecar was uploaded with
+                            // the audio, the copy only happens after the hash gate.
+                            if is_audio_name(&name) && handle_voice_manifest(&name) {
                                 copy_audio_to_chat_files(&name);
                             }
                         }

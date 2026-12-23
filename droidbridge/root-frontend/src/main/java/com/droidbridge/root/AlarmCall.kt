@@ -108,12 +108,26 @@ data class AlarmEntry(
     val tsMs: Long,
     val label: String,
     val enabled: Boolean = true,
+    // v7.1.6 协议扩展字段（旧 json 无这些键时回默认值，向后兼容）：
+    val alarmId: String = "", // 逻辑闹钟 id（云端稳定生成；旧格式=消息 id 兜底）
+    val revision: Long = 0L, // 旧格式 revision=0：只新建/自然过期
+    val action: AlarmAction = AlarmAction.SET,
+    val status: String = STATUS_ACTIVE, // active | cancelled（墓碑）
 ) {
+    companion object {
+        const val STATUS_ACTIVE = "active"
+        const val STATUS_CANCELLED = "cancelled"
+    }
+
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
         .put("ts_ms", tsMs)
         .put("label", label)
         .put("enabled", enabled)
+        .put("alarm_id", alarmId)
+        .put("revision", revision)
+        .put("action", action.name.lowercase())
+        .put("status", status)
 }
 
 /**
@@ -176,6 +190,10 @@ fun loadAlarms(context: Context): List<AlarmEntry> {
                 tsMs = o.optLong("ts_ms"),
                 label = o.optString("label"),
                 enabled = o.optBoolean("enabled", true),
+                alarmId = o.optString("alarm_id", o.optString("id")),
+                revision = o.optLong("revision", 0L),
+                action = if (o.optString("action", "set") == "cancel") AlarmAction.CANCEL else AlarmAction.SET,
+                status = o.optString("status", AlarmEntry.STATUS_ACTIVE),
             )
         }.filter { it.id.isNotEmpty() && it.tsMs > 0L }
     }.getOrDefault(emptyList())
@@ -233,6 +251,7 @@ fun ensureAlarmChannel(context: Context) {
 /**
  * AlarmManager.setAlarmClock 注册（单次）：setAlarmClock 比 setExactAndAllowWhileIdle
  * 更"来电级"（系统栏出闹钟图标，勿扰下也保响铃路径），且 DOZE 模式同样触发。
+ * v7.1.6：注册前先按同 requestCode 取消旧 PendingIntent（upsert 路径防新旧并存）。
  */
 fun registerAlarmClock(context: Context, entry: AlarmEntry) {
     val manager = context.getSystemService(AlarmManager::class.java) ?: return
@@ -242,10 +261,13 @@ fun registerAlarmClock(context: Context, entry: AlarmEntry) {
         Intent(context, AlarmReceiver::class.java)
             .setAction(AlarmReceiver.ACTION_FIRE)
             .putExtra(AlarmReceiver.EXTRA_ALARM_ID, entry.id)
+            .putExtra(AlarmReceiver.EXTRA_ALARM_LOGICAL_ID, entry.alarmId.ifBlank { entry.id })
             .putExtra(AlarmReceiver.EXTRA_ALARM_TS, entry.tsMs)
             .putExtra(AlarmReceiver.EXTRA_ALARM_LABEL, entry.label),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
+    // upsert：先取消旧 PendingIntent 再注册新（同 id 高 revision 覆盖时防新旧并存）。
+    runCatching { manager.cancel(fire) }
     val show = PendingIntent.getActivity(
         context,
         entry.id.hashCode(),
@@ -257,6 +279,8 @@ fun registerAlarmClock(context: Context, entry: AlarmEntry) {
     val info = AlarmManager.AlarmClockInfo(entry.tsMs, show)
     manager.setAlarmClock(info, fire)
     upsertAlarm(context, entry)
+    // v7.1.6 P1-3：注册阶段报告全屏链路完整性（权限缺失不静默，只落事件+低打扰通知）。
+    runCatching { reportFullScreenChainAtRegistration(context) }
 }
 
 /**
@@ -315,14 +339,28 @@ class AlarmReceiver : BroadcastReceiver() {
         if (intent.action != ACTION_FIRE) return
         val id = intent.getStringExtra(EXTRA_ALARM_ID) ?: return
         val entry = findAlarm(context, id)
+        val logicalId = intent.getStringExtra(EXTRA_ALARM_LOGICAL_ID)
+            ?: entry?.alarmId?.ifBlank { id } ?: id
         val tsMs = intent.getLongExtra(EXTRA_ALARM_TS, entry?.tsMs ?: 0L)
         val label = intent.getStringExtra(EXTRA_ALARM_LABEL) ?: entry?.label.orEmpty()
+        // v7.1.6 P1-3：响铃事件落盘（alarm-events.jsonl，health/missed 判定依据）。
+        appendAlarmEvent(
+            context,
+            AlarmEvent(
+                kind = "fired",
+                alarmId = logicalId,
+                shouldFireTsMs = tsMs,
+                actualTsMs = System.currentTimeMillis(),
+                cause = AlarmEventCause.FIRED,
+            ),
+        )
         fireAlarmNotification(context, id, tsMs, label)
         runCatching {
             context.startActivity(
                 Intent(context, AlarmActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     .putExtra(EXTRA_ALARM_ID, id)
+                    .putExtra(EXTRA_ALARM_LOGICAL_ID, logicalId)
                     .putExtra(EXTRA_ALARM_TS, tsMs)
                     .putExtra(EXTRA_ALARM_LABEL, label),
             )
@@ -332,12 +370,14 @@ class AlarmReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_FIRE = "com.droidbridge.root.ALARM_FIRE"
         const val EXTRA_ALARM_ID = "alarm_id"
+        const val EXTRA_ALARM_LOGICAL_ID = "alarm_logical_id"
         const val EXTRA_ALARM_TS = "alarm_ts_ms"
         const val EXTRA_ALARM_LABEL = "alarm_label"
     }
 }
 
-/** 开机恢复：BOOT_COMPLETED 后把未过期闹钟重注册（过期的直接剔除）。 */
+/** 开机恢复：BOOT_COMPLETED 后把未过期闹钟重注册（过期的直接剔除）。
+ * v7.1.6：恢复后跑期望状态对账（摄入点 3：开机恢复触发，自愈漏注册）。 */
 class BootReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -346,6 +386,10 @@ class BootReceiver : BroadcastReceiver() {
         val alarms = loadAlarms(context)
         saveAlarms(context, alarms.filter { it.enabled && it.tsMs > now })
         alarms.filter { it.enabled && it.tsMs > now }.forEach { registerAlarmClock(context, it) }
+        runAlarmReconcile(context, now)
+        // v7.1.6 P1-3：开机恢复 missed 对账 + A15 音量异常恢复（响铃中被杀后重启）。
+        runCatching { reconcileMissedAlarms(context, now) }
+        runCatching { restoreAlarmVolumeIfNeeded(context, now) }
     }
 }
 
@@ -362,6 +406,8 @@ class AlarmRinger(private val context: Context) {
         if (audio != null) {
             runCatching {
                 alarmStreamVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+                // v7.1.6 P1-3 (A15)：原音量持久落盘——响铃中进程被杀也能在下次启动恢复。
+                persistAlarmOriginalVolume(context, alarmStreamVolume)
                 val max = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
                 audio.setStreamVolume(
                     AudioManager.STREAM_ALARM,
@@ -407,6 +453,8 @@ class AlarmRinger(private val context: Context) {
                     audio.setStreamVolume(AudioManager.STREAM_ALARM, alarmStreamVolume, 0)
                 }
             }
+            // v7.1.6 P1-3 (A15)：正常路径已恢复原音量，清掉持久恢复标记（防启动重复恢复）。
+            clearAlarmVolumeRestore(context)
             alarmStreamVolume = -1
         }
     }
@@ -435,18 +483,36 @@ class AlarmActivity : ComponentActivity() {
         setShowWhenLocked(true)
         setTurnScreenOn(true)
         val alarmId = intent.getStringExtra(AlarmReceiver.EXTRA_ALARM_ID) ?: "alarm"
+        val logicalId = intent.getStringExtra(AlarmReceiver.EXTRA_ALARM_LOGICAL_ID)
+            ?: alarmId
         val label = intent.getStringExtra(AlarmReceiver.EXTRA_ALARM_LABEL).orEmpty()
         val ringer = AlarmRinger(this).also { this.ringer = it }
         ringer.start()
+        // v7.1.6 P1-3：接听/贪睡/自动停事件统一落盘（missed 判定依据）。
+        // 事件用逻辑 alarm_id（与 fired/missed 对账一致）；通知取消用 entry id。
+        fun logEvent(kind: String, cause: String) {
+            appendAlarmEvent(
+                applicationContext,
+                AlarmEvent(
+                    kind = kind,
+                    alarmId = logicalId,
+                    shouldFireTsMs = intent.getLongExtra(AlarmReceiver.EXTRA_ALARM_TS, 0L),
+                    actualTsMs = System.currentTimeMillis(),
+                    cause = cause,
+                ),
+            )
+        }
         setContent {
             AlarmCallScreen(
                 label = label,
                 onAnswer = {
+                    logEvent("answered", AlarmEventCause.ANSWERED)
                     ringer.release()
                     cancelAlarmNotification(applicationContext, alarmId)
                     finish()
                 },
                 onSnooze = {
+                    logEvent("snoozed", AlarmEventCause.SNOOZED)
                     ringer.release()
                     cancelAlarmNotification(applicationContext, alarmId)
                     registerAlarmClock(
@@ -457,6 +523,16 @@ class AlarmActivity : ComponentActivity() {
                             label = label,
                         ),
                     )
+                    finish()
+                },
+                onAutoStop = {
+                    // 10 分钟无人接听：记 autostopped + missed（后续通知），停铃关页。
+                    val shouldFire = intent.getLongExtra(AlarmReceiver.EXTRA_ALARM_TS, 0L)
+                    val now = System.currentTimeMillis()
+                    logEvent("autostopped", AlarmEventCause.AUTO_STOPPED)
+                    recordAutoStoppedAlarm(applicationContext, logicalId, shouldFire, now, label)
+                    ringer.release()
+                    cancelAlarmNotification(applicationContext, alarmId)
                     finish()
                 },
             )
@@ -495,6 +571,7 @@ private fun AlarmCallScreen(
     label: String,
     onAnswer: () -> Unit,
     onSnooze: () -> Unit,
+    onAutoStop: (() -> Unit)? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     // reduced motion：ANIMATOR_DURATION_SCALE==0（含无障碍关动画）时光晕静止。
@@ -625,7 +702,7 @@ private fun AlarmCallScreen(
         // 10 分钟无操作自动停（防响一夜）：到点直接走接听路径停铃关页。
         LaunchedEffect(Unit) {
             delay(ALARM_AUTO_STOP_MS)
-            onAnswer()
+            if (onAutoStop != null) onAutoStop() else onAnswer()
         }
     }
 }

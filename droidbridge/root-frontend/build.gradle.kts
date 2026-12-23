@@ -110,6 +110,9 @@ android {
 // 37.2; the debug build already compiles, so skip only the metadata lint that
 // the unit-test task graph pulls in (V705 screenshot acceptance).
 tasks.matching { it.name == "checkDebugAarMetadata" }.configureEach { enabled = false }
+// v715/v716 stable packaging: release lint vital hits the same Miuix compileSdk 37.2
+// mismatch the debug graph already skips (existing known issue, same every version).
+tasks.matching { it.name == "checkReleaseAarMetadata" }.configureEach { enabled = false }
 
 kotlin {
     compilerOptions {

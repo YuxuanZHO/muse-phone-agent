@@ -24,10 +24,18 @@ Usage:
       bar plays it. Without --file, text-only send is unchanged.
   channel_call.py set-alarm --at 'YYYY-MM-DD HH:MM' --label <label>
   channel_call.py set-alarm --in-minutes N --label <label>
-      v7.1.5 2d: alarm message. Sends type="alarm" with fixed-format text
-      "[alarm ts_ms=<millis> label=<label>]" (millis = absolute target time)
-      plus a human-readable hint appended. Exactly one of --at / --in-minutes
-      is required. The App side parses this text to register the alarm.
+      v7.1.5 2d / v7.1.6 P0-1: alarm message. Sends type="alarm" with text
+      "[alarm ts_ms=<millis> alarm_id=<id> revision=<N> tz=<tz> action=set label=<label>]"
+      (millis = absolute target time). alarm_id is stable across one wake
+      intent (reuse it to change/cancel); revision is monotonic per alarm_id.
+      --alarm-id / --revision to override; defaults are generated & printed.
+      Old format ([alarm ts_ms=.. label=..], revision=0) stays parseable on
+      the App side for backward compatibility; a legacy message cannot be
+      cancelled/changed (App treats revision=0 as create-or-expire only).
+  channel_call.py cancel-alarm --alarm-id <id> [--revision <N>]
+      v7.1.6: cancel message (action=cancel, no ts_ms). App tombstones the
+      alarm (alarms.json status=cancelled) so a replayed older message
+      cannot resurrect it.
    channel_call.py send-json   (message object JSON on stdin)
 
 Config (url + token) lives in ~/.config/droidbridge/mcp.json (600);
@@ -36,6 +44,7 @@ Exit code is non-zero on transport/HTTP failure so callers can fall back
 to the MCP command path.
 """
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -150,6 +159,61 @@ def http(method, url, auth, body=None, max_time=40):
     return out
 
 
+# ---------------------------------------------------------------------------
+# v7.1.6 P0-2：语音 manifest sidecar（协议已定死不许改之外的新增字段，向后兼容）。
+# 云端发送侧生成 manifest 并随文件投递：<name>.manifest.json 上传到收件目录，
+# 音频本体照旧走 /files/upload；App/daemon 侧校验哈希后才导入。
+# 状态机：GENERATED → STAGED → VERIFIED → IMPORTED → ACKED；
+# RETRYABLE_FAILED（可重试失败）、QUARANTINED（哈希不符，告警，不导入）。
+# ---------------------------------------------------------------------------
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def build_voice_manifest(local_path, remote_name, sender, session_seq=0):
+    size = os.path.getsize(local_path)
+    ext = os.path.splitext(remote_name)[1].lstrip('.').lower() or 'ogg'
+    manifest = {
+        'schema_version': 1,
+        'kind': 'voice_manifest',
+        'voice_id': 'voice-%s-%d-%d' % (
+            time.strftime('%Y%m%dT%H%M%SZ', time.gmtime()), os.getpid(),
+            int(size) & 0xFFFF),
+        'file_name': remote_name,
+        'created_ms': int(time.time() * 1000),
+        'duration_ms': 0,      # 云端不解析音频时长，App/守护侧 MediaMetadataRetriever 回填
+        'format': ext,
+        'bytes': size,
+        'sha256': sha256_file(local_path),
+        'sender': sender,
+        'session_seq': session_seq,
+        'status': 'GENERATED',
+        'attempts': 0,
+    }
+    return manifest
+
+
+def upload_text_file(base, auth, name, text):
+    """把小文本（manifest sidecar）当文件内容上传，复用分块机制，一次 final。"""
+    import tempfile as _tf
+    fd, tmp = _tf.mkstemp(prefix='droidbridge-manifest-')
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, 'w') as f:
+            f.write(text)
+        return http_file_upload(base, auth, name, tmp)
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='cmd', required=True)
@@ -178,8 +242,27 @@ def main():
                        help='alarm N minutes from now')
     p_alarm.add_argument('--label', default='',
                          help='short alarm label (goes into ts_ms/label text)')
+    p_alarm.add_argument('--alarm-id', dest='alarm_id', default='',
+                         help='stable logical alarm id (default: generated & printed); '
+                              'reuse the same id to change/cancel the alarm')
+    p_alarm.add_argument('--revision', type=int, default=1,
+                         help='monotonic revision for this alarm_id (default: 1)')
+    p_alarm.add_argument('--tz', default='',
+                         help='IANA tz id for the alarm time (e.g. Asia/Shanghai); '
+                              'default: local timezone of this machine')
     p_alarm.add_argument('--from', dest='sender', default='muse')
     p_alarm.add_argument('--via', default='')
+    p_cancel = sub.add_parser(
+        'cancel-alarm',
+        help='send a type=alarm action=cancel message: tombstones the '
+             'alarm on the phone (needs --alarm-id; same one as set-alarm)')
+    p_cancel.add_argument('--alarm-id', dest='alarm_id', required=True)
+    p_cancel.add_argument('--revision', type=int, default=1,
+                          help='monotonic revision; must be >= the set revision (default: 1)')
+    p_cancel.add_argument('--tz', default='',
+                          help='IANA tz id (only informational for cancel; default local)')
+    p_cancel.add_argument('--from', dest='sender', default='muse')
+    p_cancel.add_argument('--via', default='')
     args = parser.parse_args()
 
     base, auth = load_config()
@@ -204,28 +287,47 @@ def main():
             return 2
     else:
         ts = int(time.time() * 1000)
-        if args.cmd == 'set-alarm':
-            # v7.1.5 2d：闹钟消息。text 固定格式 [alarm ts_ms=<毫秒> label=<label>]，
-            # App 侧聊天刷新路径扫描 alarm 消息注册系统闹钟。
-            if args.at:
+        if args.cmd in ('set-alarm', 'cancel-alarm'):
+            # v7.1.6 P0-1：闹钟消息（action=set / action=cancel）。
+            # text 固定格式 [alarm ts_ms=<毫秒> alarm_id=<id> revision=<N>
+            # tz=<IANA tz> action=set|cancel label=<label>]，App 侧
+            # parseAlarmV716 解析（旧格式仍兼容：revision=0 只新建/自然过期）。
+            if args.cmd == 'cancel-alarm':
+                ts_ms = None
+                action = 'cancel'
+            elif args.at:
                 try:
                     target = time.mktime(time.strptime(args.at, '%Y-%m-%d %H:%M'))
                 except ValueError:
                     print("set-alarm: --at must be 'YYYY-MM-DD HH:MM', got %r"
                           % args.at, file=sys.stderr)
                     return 2
+                ts_ms = int(target * 1000)
+                action = 'set'
             else:
-                target = time.time() + args.in_minutes * 60
-            ts_ms = int(target * 1000)
-            when = time.strftime('%Y-%m-%d %H:%M', time.localtime(target))
-            # App parseAlarmText 要求 text 以 ] 结尾（2026-12-21 真机实测：
-            # 后缀可读提示会让解析失败、闹钟不注册），只发固定格式。
-            text = '[alarm ts_ms=%d label=%s]' % (ts_ms, args.label)
+                ts_ms = int((time.time() + args.in_minutes * 60) * 1000)
+                action = 'set'
+            alarm_id = args.alarm_id or (
+                'alarm-%s-%d' % (time.strftime('%Y%m%dT%H%M%SZ', time.gmtime()), os.getpid()))
+            if not args.alarm_id:
+                # 默认生成时打印，方便复用同一 id 改时/取消（四项决策 1）。
+                print('alarm_id: %s' % alarm_id, file=sys.stderr)
+            tz_id = args.tz or time.tzname[time.daylight] or 'UTC'
+            # App parseAlarmV716 要求 text 以 ] 结尾（真机实测：后缀可读提示
+            # 会让解析失败、闹钟不注册），只发固定格式；可读时间靠云端回显。
+            parts = ['alarm']
+            if ts_ms is not None:
+                parts.append('ts_ms=%d' % ts_ms)
+            parts += ['alarm_id=%s' % alarm_id, 'revision=%d' % args.revision,
+                      'tz=%s' % tz_id, 'action=%s' % action]
+            if getattr(args, 'label', ''):
+                parts.append('label=%s' % args.label)
+            text = '[%s]' % ' '.join(parts)
             msg = {'id': '%s-%d-%d' % (args.sender, ts, os.getpid()),
                    'from': args.sender, 'type': 'alarm', 'text': text,
                    'file': '', 'size': 0, 'ts': ts, 'via': args.via}
         elif args.file_path:
-            # v7.1.2 step4：语音消息 —— 先走既有 /files/upload 分块上传把音频
+            # v7.1.2 step4：语音消息 —— 先走既有 /files/upload 分块机制把音频
             # 落到手机 /sdcard/Muse工作区/收件/<name>（同 daemon/端口/token，
             # 不新开对外连接），再追加 type="voice" 消息（file=<name>）。
             # App 侧 importInboundVoiceFile 会把收件文件拷进 chat/files/ 后
@@ -235,13 +337,28 @@ def main():
                 args.text = '语音消息'
             remote_name = args.file_name or os.path.basename(args.file_path)
             remote_name = remote_name.replace('/', '_').replace('\\', '_') or 'voice.ogg'
+            # v7.1.6 P0-2：云端发送侧生成 manifest sidecar（哈希/字节数/voice_id/
+            # 状态机），随文件投递（<name>.manifest.json 同上传机制）。
+            # manifest 上传失败不阻断语音本体（向后兼容旧 App），只告警——
+            # App/守护侧对无 manifest 的音频走孤儿恢复路径（内容哈希恢复 ID）。
+            manifest = build_voice_manifest(args.file_path, remote_name,
+                                            args.sender, session_seq=ts % 1000000)
+            msize = upload_text_file(base, auth, remote_name + '.manifest.json',
+                                     json.dumps(manifest, ensure_ascii=False))
+            if msize is None:
+                print('send --file: manifest upload failed (voice sent without '
+                      'manifest sidecar)', file=sys.stderr)
             size = http_file_upload(base, auth, remote_name, args.file_path)
             if size is None:
                 print('send --file: /files/upload failed', file=sys.stderr)
                 return 1
             msg = {'id': '%s-%d-%d' % (args.sender, ts, os.getpid()),
                    'from': args.sender, 'type': 'voice', 'text': args.text,
-                   'file': remote_name, 'size': size, 'ts': ts, 'via': args.via}
+                   'file': remote_name, 'size': size, 'ts': ts, 'via': args.via,
+                   'voice_id': manifest['voice_id'],
+                   'voice_sha256': manifest['sha256'],
+                   'voice_bytes': manifest['bytes'],
+                   'voice_format': manifest['format']}
         else:
             msg = {'id': '%s-%d-%d' % (args.sender, ts, os.getpid()),
                    'from': args.sender, 'type': args.type or 'text', 'text': args.text,
