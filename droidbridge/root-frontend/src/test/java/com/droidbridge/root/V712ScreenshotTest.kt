@@ -35,6 +35,12 @@ import org.robolectric.annotation.GraphicsMode
  * （v7.1.6 P3a：来电页固定深底，alarm-light 非有效浅色证据，已删该用例）。
  * 已知 JVM 假象：玻璃胶囊白条（Haze 实时模糊 JVM 无 GPU 路径）；本门
  * 验收点是卡片半透明（浅色卡不再纯白实块），不破坏 V705ScreenshotTest。
+ * v7.1.7：加诊断页 ChatDiagnosticsPage 深/浅 2 张，输出到 screenshots-v717
+ * （diagnostics-dark.png / diagnostics-light.png）；现有用例仍输出 screenshots-v716。
+ * v7.1.8：诊断页输出改到 screenshots-v718/diagnostics-{dark,light}.png；
+ * 新增模型渠道页 ModelChannelsPage 深/浅 2 张，
+ * 输出 screenshots-v718/model-channels-{dark,light}.png；其余用例仍输出 screenshots-v716。
+ * 注意：JVM（Robolectric）截图只用于 UI 渲染自检，不算真机 G 证据。
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -42,7 +48,12 @@ import org.robolectric.annotation.GraphicsMode
 class V712ScreenshotTest {
     @get:Rule val composeRule = createComposeRule()
 
-    private fun shot(name: String, dark: Boolean, content: @Composable () -> Unit) {
+    private fun shot(
+        name: String,
+        dark: Boolean,
+        dir: String = "/home/hatch/workspace/phone-agent/screenshots-v716",
+        content: @Composable () -> Unit,
+    ) {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val settings = ThemeSettings(context)
         settings.updateThemeMode(if (dark) ThemeMode.DARK else ThemeMode.LIGHT)
@@ -53,8 +64,8 @@ class V712ScreenshotTest {
         }
         composeRule.waitForIdle()
         val bitmap = composeRule.onRoot().captureToImage().asAndroidBitmap()
-        File("/home/hatch/workspace/phone-agent/screenshots-v716").apply { mkdirs() }
-        FileOutputStream(File("/home/hatch/workspace/phone-agent/screenshots-v716", name)).use {
+        File(dir).apply { mkdirs() }
+        FileOutputStream(File(dir, name)).use {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
         }
     }
@@ -124,6 +135,35 @@ class V712ScreenshotTest {
         }
     }
 
+    private fun diagnosticsPage(dark: Boolean) {
+        // v7.1.8 诊断页专属截图：输出改到 screenshots-v718，不影响既有的 v716 用例。
+        // 注意：JVM（Robolectric）截图只用于 UI 渲染自检，不算真机 G 证据。
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        shot(
+            name = "diagnostics-${if (dark) "dark" else "light"}.png",
+            dark = dark,
+            dir = "/home/hatch/workspace/phone-agent/screenshots-v718",
+        ) {
+            ChatDiagnosticsPage(
+                controller = ChatController(context),
+                versionName = "7.1.7",
+                onBack = {},
+            )
+        }
+    }
+
+    private fun modelChannelsPage(dark: Boolean) {
+        // v7.1.8 模型渠道页专属截图：输出到 screenshots-v718，不影响既有的 v716 用例。
+        // 注意：JVM（Robolectric）截图只用于 UI 渲染自检，不算真机 G 证据。
+        shot(
+            name = "model-channels-${if (dark) "dark" else "light"}.png",
+            dark = dark,
+            dir = "/home/hatch/workspace/phone-agent/screenshots-v718",
+        ) {
+            ModelChannelsPage(onBack = {})
+        }
+    }
+
     @Test fun settingsDark() = settingsPage(true)
     @Test fun settingsLight() = settingsPage(false)
     @Test fun drawerDark() = drawerPage(true)
@@ -132,6 +172,10 @@ class V712ScreenshotTest {
     @Test fun chatLight() = chatPage(false)
     @Test fun voiceDark() = voiceBarOnly(true)
     @Test fun voiceLight() = voiceBarOnly(false)
+    @Test fun diagnosticsDark() = diagnosticsPage(true)
+    @Test fun diagnosticsLight() = diagnosticsPage(false)
+    @Test fun modelChannelsDark() = modelChannelsPage(true)
+    @Test fun modelChannelsLight() = modelChannelsPage(false)
     // v7.1.6 P3a 口径修正：来电页固定 night-veil 深底，不做浅色变体（见
     // AlarmCallScreenPreview 注释）；原 alarmLight 与 alarmDark 逐字节相同
     // （sha256 4fbd7f2f…），不是有效浅色证据，故删除 light 用例，仅保留深色。

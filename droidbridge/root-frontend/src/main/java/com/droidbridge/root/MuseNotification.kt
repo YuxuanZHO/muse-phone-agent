@@ -13,6 +13,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.drawable.Icon
+import android.net.Uri
 import androidx.core.graphics.drawable.IconCompat
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -144,7 +145,8 @@ object MuseNotifier {
         // 点击直达 Muse 会话（复用 MainActivity 的 openPrivateChannelRequested 消费逻辑）。
         val openIntent = Intent(context, MainActivity::class.java)
             .putExtra(MUSE_REPLY_OPEN_EXTRA, true)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .setData(Uri.parse("muse://session/$sessionId"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val contentIntent = PendingIntent.getActivity(
             context, pendingIntentRequestCode(sessionId), openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -156,6 +158,8 @@ object MuseNotifier {
 
         val builder = NotificationCompat.Builder(context, MUSE_REPLY_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setContentTitle(senderLabel)
+            .setContentText(preview)
             .setStyle(style)
             .setContentIntent(contentIntent)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
@@ -212,6 +216,8 @@ object MuseNotifier {
             .addMessage(NotificationCompat.MessagingStyle.Message(sent, System.currentTimeMillis(), "你"))
         val builder = NotificationCompat.Builder(context, MUSE_REPLY_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setContentTitle("你")
+            .setContentText(sent)
             .setStyle(style)
             .setContentIntent(
                 PendingIntent.getActivity(
@@ -219,7 +225,8 @@ object MuseNotifier {
                     pendingIntentRequestCode(sessionId),
                     Intent(context, MainActivity::class.java)
                         .putExtra(MUSE_REPLY_OPEN_EXTRA, true)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                        .setData(Uri.parse("muse://session/$sessionId"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 ),
             )

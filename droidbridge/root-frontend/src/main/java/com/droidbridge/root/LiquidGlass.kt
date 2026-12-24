@@ -488,7 +488,7 @@ fun LiquidGlassBox(
             shader.setFloatUniform("depthEffect", 0f)
         }
     }
-    val hazeStyle = remember(style.blurRadius, panelBlur) {
+    val hazeStyle = remember(style.blurRadius, panelBlur, palette.dark) {
         HazeBlurStyle {
             // v7.0 小任务6：抽屉整面板玻璃的 blur 提到 40dp 上限
             //（liquidGlassBlurRadius(1f) 口径）——面板大、底下正文长，

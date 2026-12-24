@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -102,7 +103,7 @@ class TaskDetailViewModel(
 }
 
 @Composable
-internal fun TaskRow(row: TaskSummary, colors: ListItemColors = ListItemDefaults.colors(), open: () -> Unit) {
+internal fun TaskRow(row: TaskSummary, colors: ListItemColors = ListItemDefaults.colors(containerColor = Color.Transparent), open: () -> Unit) {
     ListItem(
         colors = colors,
         headlineContent = { Text(taskName(row.tool, row.action)) },
@@ -183,6 +184,7 @@ private fun TaskDetailContent(snapshot: TaskSnapshot, mutationFailed: Boolean) {
                     }
                 },
                 leadingContent = { Icon(painterResource(taskStateIcon(snapshot.state)), contentDescription = null) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 modifier = Modifier.testTag("task_detail:state"),
             )
         }
@@ -195,6 +197,7 @@ private fun TaskDetailContent(snapshot: TaskSnapshot, mutationFailed: Boolean) {
                         snapshot.endedAt?.let { TimeLine(R.string.task_detail_ended, it) }
                     }
                 }),
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 modifier = Modifier.testTag("task_detail:times"),
             )
         }
@@ -204,12 +207,13 @@ private fun TaskDetailContent(snapshot: TaskSnapshot, mutationFailed: Boolean) {
                 ListItem(
                     headlineContent = { Text(stringResource(label)) },
                     supportingContent = { SelectionContainer { Text(TaskPresentation.prettyJson(value)) } },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.testTag("task_detail:body"),
                 )
             }
         }
         items(TaskPresentation.outputRefs(snapshot.result)) { ref ->
-            ListItem(headlineContent = { Text(ref) }, modifier = Modifier.testTag("task_detail:output:$ref"))
+            ListItem(headlineContent = { Text(ref) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent), modifier = Modifier.testTag("task_detail:output:$ref"))
         }
         if (mutationFailed) item { RouteError("task_detail:cancel", retry = null) }
     }

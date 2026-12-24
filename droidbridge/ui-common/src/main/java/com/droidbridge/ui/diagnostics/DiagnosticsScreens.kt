@@ -16,12 +16,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -179,6 +181,7 @@ fun DiagnosticsRoute(viewModel: DiagnosticsViewModel, apkVersion: String, back: 
                     headlineContent = { Text(stringResource(R.string.diag_recent_failures)) },
                     leadingContent = { RowIcon(R.drawable.ic_bug_report) },
                     modifier = Modifier.testTag("diagnostics:recent_failures"),
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
             }
             val failures = state.faults.orEmpty().values
@@ -190,6 +193,7 @@ fun DiagnosticsRoute(viewModel: DiagnosticsViewModel, apkVersion: String, back: 
                         headlineContent = { Text(stringResource(R.string.diagnostics_no_failures)) },
                         leadingContent = { Icon(painterResource(R.drawable.ic_status_unknown), contentDescription = null) },
                         modifier = Modifier.testTag("diagnostics:empty"),
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
                 }
             }
@@ -201,6 +205,7 @@ fun DiagnosticsRoute(viewModel: DiagnosticsViewModel, apkVersion: String, back: 
                         Text(listOfNotNull(record.text("phase"), record.text("at"), record.text("repeat_count")?.let { "x$it" }).joinToString(" "))
                     },
                     modifier = Modifier.testTag("diagnostics:failure:${record.text("record_id")}"),
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
             }
             if (state.exportFailed) item { RouteError("diagnostics:export", retry = null) }
@@ -211,6 +216,7 @@ fun DiagnosticsRoute(viewModel: DiagnosticsViewModel, apkVersion: String, back: 
                     modifier = Modifier
                         .clickable(enabled = !state.exporting) { createDocument.launch(viewModel.fileName()) }
                         .testTag("diagnostics:export"),
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
             }
         }
@@ -225,6 +231,7 @@ private fun Fact(@StringRes title: Int, value: String?, tag: String, @DrawableRe
         leadingContent = { RowIcon(icon) },
         supportingContent = { Text(value ?: stringResource(R.string.state_unavailable)) },
         modifier = Modifier.testTag("diagnostics:$tag"),
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     )
 }
 

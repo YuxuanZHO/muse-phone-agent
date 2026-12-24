@@ -1,6 +1,6 @@
 id=muse-phone-agent
 name=Muse Phone Agent
-version=7.1.6
-versionCode=7106000
+version=7.1.8
+versionCode=7108000
 author=Muse (based on DroidBridge)
 description=本地 MCP root 后端，内置 Tailscale（tsnet）隧道侧车：在 App 中填入 auth key 即可将本机 MCP 安全暴露到你的 tailnet。Local MCP root backend with a Tailscale (tsnet) tunnel sidecar: fill in an auth key in the app to expose the on-device MCP over your tailnet.

@@ -15,6 +15,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -32,7 +33,7 @@ import com.droidbridge.ui.client.CapabilityRowState
 fun CapabilityListItem(
     row: CapabilityRow,
     refreshing: Boolean,
-    colors: ListItemColors = ListItemDefaults.colors(),
+    colors: ListItemColors = ListItemDefaults.colors(containerColor = Color.Transparent),
     emphasized: Boolean = true,
     onAction: () -> Unit,
 ) {

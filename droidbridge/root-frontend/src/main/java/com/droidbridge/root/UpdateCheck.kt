@@ -67,10 +67,12 @@ import java.security.MessageDigest
  * · 可跳过此版本（记录 versionName/versionCode，之后自动+手动都不再提示该版本）；
  * · 可稍后提醒（24h 内自动不再提示，到点恢复）；同一版本自动不重复弹窗；
  * · 自动检查 24h 节流，失败/404（仓库尚未公开）一律静默，不崩不打扰；
- * · 有新版展示版本号+版本说明；成对下载 APK + 模块 zip，显示进度、失败可重试；
- * · SHA256 校验优先 checksums asset 与 asset digest（两者并存必须一致）；
- * · 同签名校验（APK 归档签名证书 SHA256 == 当前 App 签名证书 SHA256）；
- * · APK 只走系统安装确认（ACTION_VIEW + FileProvider，用户自己点安装）；
+ * · 有新版展示版本号+版本说明；单包优先（模块 zip 内置 frontend.apk+manifest.json，只下单包 zip），
+ *   旧成对包（独立 APK + 模块 zip）走兼容路径并明确标注；显示进度、失败可重试；
+ * · 附件不齐/歧义/缺校验值明确提示不完整，拒绝下载、不强行刷；
+ * · SHA256 校验优先 checksums asset 与 asset digest（两者并存必须一致）；校验失败不写 meta、不进刷入；
+ * · 成对兼容路径保留同签名校验（APK 归档签名证书 SHA256 == 当前 App 签名证书 SHA256）；
+ * · 成对兼容路径 APK 只走系统安装确认（ACTION_VIEW + FileProvider，用户自己点安装）；
  * · 模块 zip 只校验+给路径+引导到 Root 管理器手动刷入；重启需用户二次确认；
  * · 旧版本包保留在 filesDir/updates/<version>/ 供回滚，绝不删除旧包。
  *
@@ -172,7 +174,17 @@ data class ReleaseInfo(
     val assets: List<ReleaseAsset>,
 )
 
-data class AssetPair(val apk: ReleaseAsset, val moduleZip: ReleaseAsset)
+/**
+ * 单包（模块 zip 内置 frontend.apk + manifest.json）或旧成对包（独立 APK + 模块 zip）。
+ * · [apk] == null → 单包：只需一个模块 zip 附件即判完整；
+ * · [apk] != null → 旧成对包：走兼容路径，界面明确标注。
+ */
+data class AssetPair(
+    val moduleZip: ReleaseAsset,
+    val apk: ReleaseAsset? = null,
+) {
+    val legacyPair: Boolean get() = apk != null
+}
 
 data class ChecksumAsset(val name: String, val size: Long, val downloadUrl: String)
 
@@ -241,17 +253,60 @@ fun releaseVersionName(release: ReleaseInfo): String? =
 fun releaseVersionCode(release: ReleaseInfo): Long? =
     releaseVersionName(release)?.let(::updateVersionCodeForName)
 
-/** 从 assets 里找成对包：恰好一个 APK + 恰好一个模块 zip；多个候选取产品名消歧，仍有歧义视为无。 */
-fun selectPairAssets(assets: List<ReleaseAsset>): AssetPair? {
-    val apks = assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
-    val zips = assets.filter {
-        val n = it.name.lowercase()
-        n.endsWith(".zip") && (n.contains("module") || n.contains("magisk"))
-    }
-    val apk = pickSingle(apks) ?: return null
-    val zip = pickSingle(zips) ?: return null
-    return AssetPair(apk, zip)
+/** 模块 zip 资产判定：以 .zip 结尾且名字含 module/magisk。 */
+private fun isModuleZipAsset(asset: ReleaseAsset): Boolean {
+    val n = asset.name.lowercase()
+    return n.endsWith(".zip") && (n.contains("module") || n.contains("magisk"))
 }
+
+/**
+ * 单包优先 + 成对兼容：
+ * · 恰好一个模块 zip → 单包（内置 frontend.apk + manifest.json），不再要求独立 APK；
+ * · 多个模块 zip 无法消歧 → 无（宁可拒绝也不猜）；
+ * · 模块 zip + 恰好一个 APK → 旧成对包兼容路径；
+ * · 只有 APK 没有模块 zip → 无（附件不齐，提示不完整不强行刷）。
+ */
+fun selectPairAssets(assets: List<ReleaseAsset>): AssetPair? =
+    (selectUpdateAssets(assets) as? UpdateAssetSelection.Complete)?.pair
+
+/**
+ * 附件选择结果（带明确原因，供界面提示「附件不齐，不强行刷」）。
+ * 单包（moduleZip + apk == null）即完整；成对包（apk != null）为旧版兼容。
+ */
+sealed class UpdateAssetSelection {
+    abstract val missingReason: String?
+
+    data class Complete(val pair: AssetPair) : UpdateAssetSelection() {
+        override val missingReason: String? get() = null
+    }
+
+    data class Incomplete(val reason: String, override val missingReason: String = reason) : UpdateAssetSelection()
+
+    data object Ambiguous : UpdateAssetSelection() {
+        override val missingReason: String = "release 里有多个同名候选附件，无法确定要下载哪一个"
+    }
+
+    companion object {
+        fun of(assets: List<ReleaseAsset>): UpdateAssetSelection {
+            val zips = assets.filter(::isModuleZipAsset)
+            val apks = assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
+            if (zips.isEmpty()) {
+                return Incomplete(
+                    if (apks.isEmpty()) "release 没有模块 zip 附件（单包需要模块 zip 内置 frontend.apk + manifest.json）"
+                    else "release 只有独立 APK，没有模块 zip 附件",
+                )
+            }
+            if (zips.size > 1 && pickSingle(zips) == null) return Ambiguous
+            val zip = pickSingle(zips) ?: return Ambiguous
+            if (apks.isNotEmpty() && pickSingle(apks) == null) return Ambiguous
+            val apk = pickSingle(apks)
+            return Complete(AssetPair(moduleZip = zip, apk = apk))
+        }
+    }
+}
+
+/** 便捷入口：选择附件并带原因。 */
+fun selectUpdateAssets(assets: List<ReleaseAsset>): UpdateAssetSelection = UpdateAssetSelection.of(assets)
 
 private fun pickSingle(candidates: List<ReleaseAsset>): ReleaseAsset? {
     if (candidates.isEmpty()) return null
@@ -356,18 +411,28 @@ fun resolveAssetSha256(asset: ReleaseAsset, checksumsText: String?): String? {
 
 data class PreparedReleasePair(
     val pair: AssetPair,
-    val apkSha256: String,
+    val apkSha256: String?,
     val moduleSha256: String,
 )
 
-/** 成对准备：必须同时有 APK + 模块 zip，且两者都有 SHA256（digest 或 checksums）。 */
+/**
+ * 准备下载：单包优先 + 成对兼容。
+ * · 单包：只需一个模块 zip 且 SHA256 可解析（digest 或 checksums）即完整；
+ * · 旧成对包：模块 zip + 独立 APK 都需有 SHA256，走兼容路径；
+ * · 附件不齐/歧义/缺校验值 → failure（界面明确提示，不强行刷）。
+ */
 fun prepareReleasePair(release: ReleaseInfo, checksumsText: String?): Result<PreparedReleasePair> = runCatching {
-    val pair = selectPairAssets(release.assets)
-        ?: throw IllegalStateException("release must provide exactly one APK and one module zip")
-    val apkSha = resolveAssetSha256(pair.apk, checksumsText)
-        ?: throw IllegalStateException("missing or conflicting SHA256 for APK")
+    val selection = UpdateAssetSelection.of(release.assets)
+    if (selection is UpdateAssetSelection.Incomplete) throw IllegalStateException(selection.reason)
+    if (selection is UpdateAssetSelection.Ambiguous) throw IllegalStateException(selection.missingReason)
+    val pair = (selection as UpdateAssetSelection.Complete).pair
     val moduleSha = resolveAssetSha256(pair.moduleZip, checksumsText)
         ?: throw IllegalStateException("missing or conflicting SHA256 for module zip")
+    val apk = pair.apk
+    val apkSha = if (apk != null) {
+        resolveAssetSha256(apk, checksumsText)
+            ?: throw IllegalStateException("missing or conflicting SHA256 for APK")
+    } else null
     PreparedReleasePair(pair, apkSha, moduleSha)
 }
 
@@ -747,11 +812,13 @@ fun fetchChecksumsIfAny(transport: UpdateTransport, release: ReleaseInfo): Strin
 
 data class DownloadedPair(
     val version: String,
-    val apkFile: File,
     val moduleZipFile: File,
-    val apkSha256: String,
     val moduleSha256: String,
-)
+    val apkFile: File? = null,
+    val apkSha256: String? = null,
+) {
+    val legacyPair: Boolean get() = apkFile != null
+}
 
 fun updateCacheDir(context: Context): File = File(context.filesDir, "updates").apply { mkdirs() }
 
@@ -766,14 +833,23 @@ private fun fileMatchesSha(file: File, expectedSha: String, expectedSize: Long =
     return runCatching { sha256File(file) == expectedSha.lowercase() }.getOrDefault(false)
 }
 
-private fun writeMeta(context: Context, dir: File, release: ReleaseInfo, pair: AssetPair, apkSha: String, moduleSha: String, nowMs: Long) {
+private fun writeMeta(
+    context: Context,
+    dir: File,
+    release: ReleaseInfo,
+    pair: AssetPair,
+    apkSha: String?,
+    moduleSha: String,
+    nowMs: Long,
+) {
     val meta = JSONObject()
         .put("schema_version", 1)
         .put("version", releaseVersionName(release) ?: release.tagName)
         .put("version_code", releaseVersionCode(release) ?: 0L)
         .put("tag_name", release.tagName)
-        .put("apk_name", pair.apk.name)
-        .put("apk_sha256", apkSha)
+        .put("package_mode", if (pair.legacyPair) "legacy_pair" else "single_module")
+        .put("apk_name", pair.apk?.name ?: "")
+        .put("apk_sha256", apkSha ?: "")
         .put("module_name", pair.moduleZip.name)
         .put("module_sha256", moduleSha)
         .put("notes", release.body)
@@ -791,11 +867,14 @@ private fun writeMeta(context: Context, dir: File, release: ReleaseInfo, pair: A
 }
 
 /**
- * 成对下载 APK + 模块 zip：
+ * 下载并校验（单包优先 + 成对兼容）：
+ * · 单包：只下单包模块 zip（内置 frontend.apk + manifest.json），不下载独立 APK；
+ * · 旧成对包：模块 zip + 独立 APK 都下载（兼容路径）；
  * · 每个文件先校验已存在文件（重试/重复点击复用已校验通过的包，不重复下载）；
  * · 下载到 `.part`，流式校验大小 + SHA256，通过后原子改名；失败清理 `.part`；
+ * · SHA256 校验失败绝不写 meta、绝不进入刷入引导；
  * · 已有旧版本目录完全不动（回滚包保留）；只在当前版本目录写 meta.json；
- * · 进度回调 (done,total) 为两包聚合字节。
+ * · 进度回调 (done,total) 为下载包聚合字节。
  */
 fun downloadReleasePair(
     context: Context,
@@ -808,10 +887,11 @@ fun downloadReleasePair(
     val version = releaseVersionName(release)
         ?: throw IllegalStateException("release has no version name")
     val dir = updateVersionDir(context, version)
-    val apkTarget = File(dir, prepared.pair.apk.name)
     val moduleTarget = File(dir, prepared.pair.moduleZip.name)
-    val apkExpectedSize = prepared.pair.apk.size
     val moduleExpectedSize = prepared.pair.moduleZip.size
+    val apkAsset = prepared.pair.apk
+    val apkTarget = apkAsset?.let { File(dir, it.name) }
+    val apkExpectedSize = apkAsset?.size ?: 0L
     val totalBytes = listOf(apkExpectedSize, moduleExpectedSize).filter { it > 0L }.sum()
     var completedBytes = 0L
 
@@ -853,15 +933,19 @@ fun downloadReleasePair(
         }
     }
 
-    ensureAsset(prepared.pair.apk, apkTarget, prepared.apkSha256, apkExpectedSize)
+    // 单包优先：只下载模块 zip（内置 frontend.apk + manifest.json）；
+    // 旧成对包兼容：先模块 zip 后独立 APK（均有 SHA256）。
     ensureAsset(prepared.pair.moduleZip, moduleTarget, prepared.moduleSha256, moduleExpectedSize)
+    if (apkAsset != null && apkTarget != null && prepared.apkSha256 != null) {
+        ensureAsset(apkAsset, apkTarget, prepared.apkSha256, apkExpectedSize)
+    }
     writeMeta(context, dir, release, prepared.pair, prepared.apkSha256, prepared.moduleSha256, nowMs)
     DownloadedPair(
         version = version,
-        apkFile = apkTarget,
         moduleZipFile = moduleTarget,
-        apkSha256 = prepared.apkSha256,
         moduleSha256 = prepared.moduleSha256,
+        apkFile = apkTarget?.takeIf { it.isFile },
+        apkSha256 = prepared.apkSha256,
     )
 }
 
@@ -875,9 +959,13 @@ data class DownloadedVersion(
     val moduleSha256: String?,
     val notes: String,
     val downloadedAtMs: Long,
+    val singleModule: Boolean = apkFile == null,
 )
 
-/** 列出本地已下载版本（含旧版本，供回滚）；旧包绝不自动删除。 */
+/**
+ * 列出本地已下载版本（含旧版本，供回滚）；旧包绝不自动删除。
+ * 单包（只有模块 zip，内置 APK）与旧成对包（APK + 模块 zip）都列出。
+ */
 fun listDownloadedVersions(context: Context): List<DownloadedVersion> {
     val root = updateCacheDir(context)
     val dirs = root.listFiles()?.filter { it.isDirectory } ?: return emptyList()
@@ -890,7 +978,7 @@ fun listDownloadedVersions(context: Context): List<DownloadedVersion> {
         val moduleName = meta.optString("module_name")
         val apkFile = File(dir, apkName).takeIf { apkName.isNotBlank() && it.isFile }
         val moduleFile = File(dir, moduleName).takeIf { moduleName.isNotBlank() && it.isFile }
-        if (apkFile == null || moduleFile == null) return@mapNotNull null
+        if (moduleFile == null) return@mapNotNull null
         DownloadedVersion(
             version = version,
             versionCode = meta.optLong("version_code", updateVersionCodeForName(version) ?: 0L),
@@ -901,6 +989,7 @@ fun listDownloadedVersions(context: Context): List<DownloadedVersion> {
             moduleSha256 = meta.optString("module_sha256").takeIf { it.isNotBlank() },
             notes = meta.optString("notes").orEmpty(),
             downloadedAtMs = meta.optLong("downloaded_at_ms"),
+            singleModule = apkFile == null,
         )
     }.sortedWith(compareByDescending<DownloadedVersion> { it.versionCode }.thenByDescending { it.downloadedAtMs })
 }
@@ -1075,6 +1164,7 @@ private data class UpdateScreenState(
     val message: String? = null,
     val release: ReleaseInfo? = null,
     val prepared: PreparedReleasePair? = null,
+    val preparedError: String? = null,
     val downloaded: DownloadedPair? = null,
     val downloadError: String? = null,
     val progressDone: Long = 0L,
@@ -1123,8 +1213,12 @@ internal fun UpdateSettingsSection(
                 )
             ) {
                 val checksums = withContext(Dispatchers.IO) { fetchChecksumsIfAny(HttpsUpdateTransport, pending) }
-                val prepared = prepareReleasePair(pending, checksums).getOrNull()
-                state = state.copy(release = pending, prepared = prepared)
+                val preparedResult = prepareReleasePair(pending, checksums)
+                state = state.copy(
+                    release = pending,
+                    prepared = preparedResult.getOrNull(),
+                    preparedError = preparedResult.exceptionOrNull()?.message,
+                )
             }
         }
     }
@@ -1149,17 +1243,18 @@ internal fun UpdateSettingsSection(
                 )
             }
             result.onSuccess { downloaded ->
+                val doneTotal = downloaded.moduleZipFile.length() + (downloaded.apkFile?.length() ?: 0L)
                 state = state.copy(
                     downloading = false, downloaded = downloaded,
-                    progressDone = prepared.pair.apk.size + prepared.pair.moduleZip.size,
-                    progressTotal = prepared.pair.apk.size + prepared.pair.moduleZip.size,
+                    progressDone = doneTotal,
+                    progressTotal = doneTotal,
                     downloadError = null,
                 )
                 refreshHistory()
             }.onFailure { error ->
                 state = state.copy(
                     downloading = false,
-                    downloadError = "下载或校验失败：${error.message ?: "请重试"}（已清理半成品，可点「重试下载」）",
+                    downloadError = "下载或校验失败：${error.message ?: "请重试"}（已清理半成品，未进入刷入，可点「重试下载」）",
                 )
             }
         }
@@ -1171,13 +1266,13 @@ internal fun UpdateSettingsSection(
             val preparedResult = prepareReleasePair(release, checksums)
             preparedResult.onSuccess { prepared ->
                 state = state.copy(
-                    release = release, prepared = prepared, message = null,
+                    release = release, prepared = prepared, preparedError = null, message = null,
                     downloadError = null, downloaded = null,
                 )
             }.onFailure { error ->
                 state = state.copy(
-                    release = release, prepared = null,
-                    message = "该版本缺少成对包或校验值，已拒绝下载：${error.message}",
+                    release = release, prepared = null, preparedError = error.message,
+                    message = "该版本附件不完整或校验值缺失，已拒绝下载（不强行刷）：${error.message}",
                 )
             }
         }
@@ -1310,8 +1405,16 @@ internal fun UpdateSettingsSection(
                         )
                     }
                     Text(
-                        "下载内容：APK + 模块 zip 成对包（均校验 SHA256，APK 另校验同签名）",
+                        when {
+                            state.prepared?.pair?.legacyPair == true ->
+                                "下载内容：旧版成对包（独立 APK + 模块 zip，兼容路径；均校验 SHA256，APK 另校验同签名）"
+                            state.prepared != null ->
+                                "下载内容：单包模块 zip（内置 frontend.apk + manifest.json，只校验模块 zip 的 SHA256，刷入时校验 APK）"
+                            else ->
+                                "下载内容：单包模块 zip（内置 frontend.apk + manifest.json）"
+                        },
                         color = palette.subText, style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("update:package-mode"),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MuseButton(
@@ -1347,8 +1450,10 @@ internal fun UpdateSettingsSection(
                     val downloaded = state.downloaded
                     if (prepared == null) {
                         Text(
-                            "该版本缺少成对包或 SHA256 校验值，已拒绝下载。",
+                            "附件不完整，已拒绝下载、不强行刷：" +
+                                (state.preparedError ?: "缺少模块 zip 或 SHA256 校验值"),
                             color = palette.danger, style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.testTag("update:incomplete"),
                         )
                     } else if (downloaded == null) {
                         val total = state.progressTotal
@@ -1390,46 +1495,63 @@ internal fun UpdateSettingsSection(
                                 when {
                                     state.downloading -> "下载中…"
                                     state.downloadError != null -> "重试下载"
-                                    else -> "下载 APK + 模块 zip（成对包）"
+                                    prepared.pair.legacyPair -> "下载 APK + 模块 zip（旧版成对包）"
+                                    else -> "下载单包模块 zip"
                                 },
                             )
                         }
                     } else {
-                        Text(
-                            "下载完成并通过 SHA256 校验：\nAPK：${downloaded.apkFile.name}\n模块：${downloaded.moduleZipFile.name}",
-                            color = palette.ok, style = MaterialTheme.typography.bodySmall,
-                        )
-                        Text(
-                            "安装 APK 会弹出系统安装确认，需要你手动点「安装」；模块 zip 需你自行到 Root 管理器刷入并手动重启。",
-                            color = palette.subText, style = MaterialTheme.typography.bodySmall,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MuseButton(
-                                onClick = {
-                                    state = state.copy(installMessage = null)
-                                    scope.launch {
-                                        val result = withContext(Dispatchers.IO) {
-                                            val shaOk = verifyDownloadedSha(downloaded.apkFile, downloaded.apkSha256)
-                                            if (!shaOk) {
-                                                Result.failure<String>(IllegalStateException("APK 校验失败，请重新下载"))
-                                            } else {
-                                                val verdict = verifyApkIdentity(context, downloaded.apkFile, remoteCode)
-                                                if (!verdict.ok) {
-                                                    Result.failure<String>(IllegalStateException("同签名/包名校验未通过：${verdict.reason}"))
-                                                } else if (!canRequestPackageInstalls(context)) {
-                                                    openInstallPermissionSettings(context)
-                                                    Result.failure<String>(IllegalStateException("请先允许「安装未知应用」，返回后再点安装"))
+                        val downloadedApk = downloaded.apkFile
+                        if (downloadedApk == null) {
+                            Text(
+                                "下载完成并通过 SHA256 校验（单包）：\n模块：${downloaded.moduleZipFile.name}（内置 frontend.apk + manifest.json）",
+                                color = palette.ok, style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.testTag("update:downloaded"),
+                            )
+                            Text(
+                                "刷入该模块 zip 时按 manifest.json 校验并安装内置 APK；本 App 不会自动刷写，请自行到 Root 管理器刷入并手动重启。",
+                                color = palette.subText, style = MaterialTheme.typography.bodySmall,
+                            )
+                        } else {
+                            Text(
+                                "下载完成并通过 SHA256 校验（旧版成对包）：\nAPK：${downloadedApk.name}\n模块：${downloaded.moduleZipFile.name}",
+                                color = palette.ok, style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.testTag("update:downloaded"),
+                            )
+                            Text(
+                                "安装 APK 会弹出系统安装确认，需要你手动点「安装」；模块 zip 需你自行到 Root 管理器刷入并手动重启。",
+                                color = palette.subText, style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        if (downloadedApk != null) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MuseButton(
+                                    onClick = {
+                                        state = state.copy(installMessage = null)
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) {
+                                                val shaOk = verifyDownloadedSha(downloadedApk, downloaded.apkSha256)
+                                                if (!shaOk) {
+                                                    Result.failure<String>(IllegalStateException("APK 校验失败，请重新下载"))
                                                 } else {
-                                                    installApkWithSystemConfirm(context, downloaded.apkFile).map { "已调起系统安装确认，请手动点「安装」" }
+                                                    val verdict = verifyApkIdentity(context, downloadedApk, remoteCode)
+                                                    if (!verdict.ok) {
+                                                        Result.failure<String>(IllegalStateException("同签名/包名校验未通过：${verdict.reason}"))
+                                                    } else if (!canRequestPackageInstalls(context)) {
+                                                        openInstallPermissionSettings(context)
+                                                        Result.failure<String>(IllegalStateException("请先允许「安装未知应用」，返回后再点安装"))
+                                                    } else {
+                                                        installApkWithSystemConfirm(context, downloadedApk).map { "已调起系统安装确认，请手动点「安装」" }
+                                                    }
                                                 }
                                             }
+                                            state = state.copy(installMessage = result.getOrElse { it.message ?: "安装未发起" })
                                         }
-                                        state = state.copy(installMessage = result.getOrElse { it.message ?: "安装未发起" })
-                                    }
-                                },
-                                enabled = !state.downloading,
-                                modifier = Modifier.testTag("update:install-apk"),
-                            ) { Text("安装 APK（系统确认）") }
+                                    },
+                                    enabled = !state.downloading,
+                                    modifier = Modifier.testTag("update:install-apk"),
+                                ) { Text("安装 APK（系统确认）") }
+                            }
                         }
                         state.installMessage?.let { msg ->
                             Text(msg, color = palette.subText, style = MaterialTheme.typography.bodySmall,
@@ -1486,11 +1608,15 @@ internal fun UpdateSettingsSection(
                                 color = palette.text, style = MaterialTheme.typography.bodyMedium,
                             )
                             Text(
-                                "APK：${item.apkFile?.name ?: "-"} · 模块：${item.moduleZipFile?.name ?: "-"}",
+                                if (item.singleModule) {
+                                    "单包：${item.moduleZipFile?.name ?: "-"}（内置 APK，无独立 APK）"
+                                } else {
+                                    "旧版成对包 · APK：${item.apkFile?.name ?: "-"} · 模块：${item.moduleZipFile?.name ?: "-"}"
+                                },
                                 color = palette.subText, style = MaterialTheme.typography.bodySmall,
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                MuseButton(
+                                if (!item.singleModule) MuseButton(
                                     onClick = {
                                         val apk = item.apkFile ?: return@MuseButton
                                         state = state.copy(installMessage = null)

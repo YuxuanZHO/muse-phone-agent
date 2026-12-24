@@ -2,9 +2,9 @@ package com.droidbridge.root
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.rememberHazeState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
@@ -52,7 +52,9 @@ val LocalMuseHazeState = staticCompositionLocalOf<HazeState?> { null }
 @Composable
 fun MuseOssUiProvider(content: @Composable () -> Unit) {
     val palette = LocalMuseAppearance.current.palette
-    val hazeState = rememberHazeState()
+    // 仅按 palette.dark 重建 HazeState，避免旧主题捕获层残留；
+    // 不用 key 包裹子树，防止主题切换丢失页面状态。
+    val hazeState = remember(palette.dark) { HazeState() }
     CompositionLocalProvider(LocalMuseHazeState provides hazeState) {
         // v6.8.1：两种界面风格都包 MiuixTheme。v6.8 Material 模式不包，
         // 若任一 Miuix 组件强依赖 MiuixTheme CompositionLocal 会崩；

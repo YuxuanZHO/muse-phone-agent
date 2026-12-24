@@ -24,6 +24,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -38,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -188,6 +190,7 @@ fun McpRoute(
                                 Text(stringResource(R.string.action_retry))
                             }
                         }) else null,
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.testTag("mcp:state"),
                     )
                 }
@@ -211,6 +214,7 @@ fun McpRoute(
                                 modifier = Modifier.testTag("mcp:enable"),
                             )
                         },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
                 }
                 if (settings.enabled && notificationsUnavailable) {
@@ -226,6 +230,7 @@ fun McpRoute(
                                     )
                                 }) { Text(stringResource(R.string.action_open_settings)) }
                             },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             modifier = Modifier.testTag("mcp:notification_warning"),
                         )
                     }
@@ -246,6 +251,7 @@ fun McpRoute(
                                 Text(stringResource(R.string.action_retry))
                             }
                         }) else null,
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.testTag("mcp:runtime_state"),
                     )
                 }
@@ -254,6 +260,7 @@ fun McpRoute(
                         headlineContent = { Text(stringResource(R.string.mcp_endpoint)) },
                         leadingContent = { RowIcon(R.drawable.ic_link) },
                         supportingContent = { Text(settings.endpoint) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.testTag("mcp:endpoint"),
                     )
                 }
@@ -262,6 +269,7 @@ fun McpRoute(
                         headlineContent = { Text(stringResource(R.string.mcp_access_token)) },
                         leadingContent = { RowIcon(R.drawable.ic_key) },
                         supportingContent = { Text(state.revealedToken ?: MASKED_TOKEN, modifier = Modifier.testTag("mcp:token")) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
                     Row(modifier = Modifier.padding(horizontal = 16.dp)) {
                         TextButton(onClick = viewModel::reveal, modifier = Modifier.testTag("mcp:reveal")) {
@@ -290,6 +298,7 @@ fun McpRoute(
                         headlineContent = { Text(stringResource(R.string.mcp_setup_prompt)) },
                         leadingContent = { RowIcon(R.drawable.ic_smart_toy) },
                         supportingContent = { Text(stringResource(R.string.mcp_setup_prompt_summary)) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     )
                     Row(modifier = Modifier.padding(horizontal = 16.dp)) {
                         // An agent can only verify a listener that is serving.

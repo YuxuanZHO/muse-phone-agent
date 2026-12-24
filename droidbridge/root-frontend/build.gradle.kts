@@ -1,3 +1,4 @@
+import java.security.MessageDigest
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.gradle.api.tasks.Copy
@@ -39,6 +40,8 @@ check(rustWorkspaceVersion == productVersionName) {
 }
 
 fun quoted(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
+fun jsonString(value: String): String = quoted(value)
 
 android {
     namespace = "com.droidbridge.root"
@@ -301,9 +304,9 @@ val helperJars = (33..37).associateWith { api ->
 }
 
 /**
- * The module of one build identity. The debug module carries this build's debug frontend; the
- * stable module is staged without it, because the release tooling adds the frontend only once
- * it is signed.
+ * The module of one build identity. Both modules carry their frontend APK: the debug module the
+ * debug build, the stable module the release build. The staged manifest.json records the APK the
+ * installer must verify before installing it.
  */
 fun registerMagiskModule(variant: String, debugModule: Boolean) {
     val capitalized = variant.replaceFirstChar(Char::uppercase)
@@ -359,6 +362,13 @@ fun registerMagiskModule(variant: String, debugModule: Boolean) {
             from(layout.buildDirectory.file("outputs/apk/debug/root-frontend-debug.apk")) {
                 rename { "frontend.apk" }
             }
+        } else {
+            // The release build has no signing config on this host, so its APK lands as
+            // root-frontend-release-unsigned.apk; the module carries that exact output.
+            dependsOn("assembleRelease")
+            from(layout.buildDirectory.file("outputs/apk/release/root-frontend-release-unsigned.apk")) {
+                rename { "frontend.apk" }
+            }
         }
         into(staging)
         val template = rootProject.file("magisk/module.prop")
@@ -384,9 +394,44 @@ fun registerMagiskModule(variant: String, debugModule: Boolean) {
                     else -> line
                 }
             }
-            staging.get().file("module.prop").asFile
+            val stagedDir = staging.get().asFile
+            stagedDir.resolve("module.prop")
                 .writeText(stamped.joinToString("\n", postfix = "\n"))
-            staging.get().file("frontend.package").asFile.writeText("$frontendPackage\n")
+            stagedDir.resolve("frontend.package").writeText("$frontendPackage\n")
+
+            // manifest.json pins the APK the installer verifies before it installs it.
+            val frontendApk = stagedDir.resolve("frontend.apk")
+            require(frontendApk.isFile) { "Missing staged frontend.apk at $frontendApk" }
+            val apkBytes = frontendApk.length()
+            val apkSha256 = MessageDigest.getInstance("SHA-256")
+                .digest(frontendApk.readBytes())
+                .joinToString("") { "%02x".format(it) }
+            val modulePropLines = stagedDir.resolve("module.prop").readLines()
+            val moduleId = modulePropLines
+                .firstOrNull { it.startsWith("id=") }
+                ?.removePrefix("id=")
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: error("Staged module.prop has no id=")
+            val moduleVersion = modulePropLines
+                .firstOrNull { it.startsWith("version=") }
+                ?.removePrefix("version=")
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: error("Staged module.prop has no version=")
+            val manifest = buildString {
+                appendLine("{")
+                appendLine("  \"version\": ${jsonString(stampedVersionName)},")
+                appendLine("  \"versionCode\": $stampedVersionCode,")
+                appendLine("  \"apkFile\": \"frontend.apk\",")
+                appendLine("  \"apkBytes\": $apkBytes,")
+                appendLine("  \"apkSha256\": \"$apkSha256\",")
+                appendLine("  \"moduleId\": ${jsonString(moduleId)},")
+                appendLine("  \"moduleVersion\": ${jsonString(moduleVersion)},")
+                appendLine("  \"minCompatVersionCode\": $stampedVersionCode")
+                appendLine("}")
+            }
+            stagedDir.resolve("manifest.json").writeText(manifest)
         }
     }
     tasks.register<Zip>("assemble${capitalized}MagiskModule") {

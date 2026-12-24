@@ -128,19 +128,38 @@ class V716UpdateCheckTest {
 
     // ---- 成对包选择 ----
 
-    @Test fun selectPairAssets_requiresOneApkAndOneModuleZip() {
+    @Test fun selectPairAssets_singleModuleZipFirstAndLegacyPairCompat() {
         val apk = ReleaseAsset("MusePhoneAgent-v7.2.0.apk", 10L, "https://github.com/dl/a.apk", null)
         val zip = ReleaseAsset("MusePhoneAgent-v7.2.0-module.zip", 20L, "https://github.com/dl/m.zip", null)
         val checks = ReleaseAsset("checksums.txt", 3L, "https://github.com/dl/checksums.txt", null)
+
+        // 单包：只有模块 zip（内置 frontend.apk + manifest.json）即判完整，不因缺独立 APK 判不完整
+        val single = selectPairAssets(listOf(zip, checks))
+        assertNotNull(single)
+        assertEquals(zip.name, single!!.moduleZip.name)
+        assertNull(single.apk)
+        assertFalse(single.legacyPair)
+        assertTrue(selectUpdateAssets(listOf(zip, checks)) is UpdateAssetSelection.Complete)
+
+        // 旧成对包：模块 zip + 独立 APK → 兼容路径并明确标注 legacyPair
         val pair = selectPairAssets(listOf(apk, zip, checks))
         assertNotNull(pair)
-        assertEquals(apk.name, pair!!.apk.name)
+        assertEquals(apk.name, pair!!.apk?.name)
         assertEquals(zip.name, pair.moduleZip.name)
-        // 缺模块 zip → 拒绝（必须成对）
+        assertTrue(pair.legacyPair)
+
+        // 缺模块 zip（只有独立 APK）→ 不完整，明确提示不强行刷
         assertNull(selectPairAssets(listOf(apk, checks)))
-        // 缺 APK → 拒绝
-        assertNull(selectPairAssets(listOf(zip, checks)))
-        // 两个不同版本 APK（无共同消歧）→ 拒绝
+        val apkOnly = selectUpdateAssets(listOf(apk, checks))
+        assertTrue(apkOnly is UpdateAssetSelection.Incomplete)
+        assertTrue(apkOnly.missingReason!!.contains("模块 zip"))
+        // 什么都没有 → 不完整
+        assertTrue(selectUpdateAssets(listOf(checks)) is UpdateAssetSelection.Incomplete)
+        // 两个模块 zip 无法消歧 → 拒绝
+        val zip2 = ReleaseAsset("MusePhoneAgent-v7.3.0-module.zip", 20L, "https://github.com/dl/m2.zip", null)
+        assertNull(selectPairAssets(listOf(zip, zip2)))
+        assertTrue(selectUpdateAssets(listOf(zip, zip2)) is UpdateAssetSelection.Ambiguous)
+        // 两个不同版本 APK（无共同消歧）+ 单模块 zip → 拒绝（不猜）
         val apk2 = ReleaseAsset("MusePhoneAgent-v7.3.0.apk", 10L, "https://github.com/dl/b.apk", null)
         assertNull(selectPairAssets(listOf(apk, apk2, zip)))
         // 普通非模块 zip 不算模块包
@@ -198,21 +217,37 @@ class V716UpdateCheckTest {
         assertEquals(good, resolveAssetSha256(withDigest.copy(digest = good), null))
     }
 
-    @Test fun prepareReleasePair_rejectsMissingShaOrModuleZip() {
+    @Test fun prepareReleasePair_singleZipCompleteAndLegacyPairCompatAndIncompleteRejected() {
         val h1 = sha("apk")
         val h2 = sha("zip")
         val apk = ReleaseAsset("MusePhoneAgent-v7.2.0.apk", 3L, "https://github.com/dl/a.apk", "sha256:$h1")
         val zip = ReleaseAsset("MusePhoneAgent-v7.2.0-module.zip", 3L, "https://github.com/dl/m.zip", "sha256:$h2")
-        val release = ReleaseInfo("v7.2.0", "MusePhoneAgent v7.2.0", "notes", "", "", false, listOf(apk, zip))
-        val ok = prepareReleasePair(release, null).getOrThrow()
-        assertEquals(h1, ok.apkSha256)
-        assertEquals(h2, ok.moduleSha256)
-        // 缺模块 zip
-        assertTrue(prepareReleasePair(release.copy(assets = listOf(apk)), null).isFailure)
-        // 缺 APK 校验值
-        assertTrue(prepareReleasePair(release.copy(assets = listOf(apk.copy(digest = null), zip)), null).isFailure)
-        // checksums 文本可补校验值
-        val noDigest = release.copy(assets = listOf(apk.copy(digest = null), zip.copy(digest = null)))
+
+        // 单包：只有模块 zip 即完整，不要求独立 APK，apkSha256 为 null
+        val single = ReleaseInfo("v7.2.0", "MusePhoneAgent v7.2.0", "notes", "", "", false, listOf(zip))
+        val singleOk = prepareReleasePair(single, null).getOrThrow()
+        assertNull(singleOk.apkSha256)
+        assertEquals(h2, singleOk.moduleSha256)
+        assertFalse(singleOk.pair.legacyPair)
+        assertEquals(zip.name, singleOk.pair.moduleZip.name)
+
+        // 旧成对包兼容路径
+        val pairRelease = ReleaseInfo("v7.2.0", "MusePhoneAgent v7.2.0", "notes", "", "", false, listOf(apk, zip))
+        val pairOk = prepareReleasePair(pairRelease, null).getOrThrow()
+        assertEquals(h1, pairOk.apkSha256)
+        assertEquals(h2, pairOk.moduleSha256)
+        assertTrue(pairOk.pair.legacyPair)
+
+        // 缺模块 zip（只有 APK）→ 不完整拒绝
+        assertTrue(prepareReleasePair(pairRelease.copy(assets = listOf(apk)), null).isFailure)
+        // 单包缺模块 zip 校验值 → 拒绝（校验失败不进刷入）
+        assertTrue(prepareReleasePair(single.copy(assets = listOf(zip.copy(digest = null))), null).isFailure)
+        // 旧成对包缺 APK 校验值 → 拒绝
+        assertTrue(prepareReleasePair(pairRelease.copy(assets = listOf(apk.copy(digest = null), zip)), null).isFailure)
+        // checksums 文本可补校验值（单包/成对包都行）
+        val fromTxtSingle = prepareReleasePair(single.copy(assets = listOf(zip.copy(digest = null))), "$h2  ${zip.name}\n").getOrThrow()
+        assertEquals(h2, fromTxtSingle.moduleSha256)
+        val noDigest = pairRelease.copy(assets = listOf(apk.copy(digest = null), zip.copy(digest = null)))
         val fromTxt = prepareReleasePair(noDigest, "$h1  ${apk.name}\n$h2  ${zip.name}\n").getOrThrow()
         assertEquals(h1, fromTxt.apkSha256)
         assertEquals(h2, fromTxt.moduleSha256)
@@ -415,12 +450,13 @@ class V716UpdateCheckTest {
             progress += done to total
         }.getOrThrow()
         assertEquals("7.2.0", downloaded.version)
-        assertEquals(apkSha, sha256File(downloaded.apkFile))
+        val downloadedApk = downloaded.apkFile!!
+        assertEquals(apkSha, sha256File(downloadedApk))
         assertEquals(zipSha, sha256File(downloaded.moduleZipFile))
         assertEquals(2, transport.downloadCalls)
         assertTrue(progress.isNotEmpty())
         assertTrue(progress.last().first == progress.last().second)
-        assertFalse(File(downloaded.apkFile.parentFile, ".${downloaded.apkFile.name}.part").exists())
+        assertFalse(File(downloadedApk.parentFile, ".${downloadedApk.name}.part").exists())
 
         // 旧包原样保留，历史列表同时列出新旧
         assertTrue(oldApk.isFile)
@@ -464,29 +500,27 @@ class V716UpdateCheckTest {
         val first = downloadReleasePair(context, release, prepared, transport)
         assertTrue(first.isFailure)
         val dir = updateVersionDir(context, "7.2.1")
-        // 失败后不留 .part；已完成的 APK 保留可复用（SHA 正确）
+        // 失败后不留 .part；模块 zip 先下且失败，未写 meta、不进入刷入
         dir.listFiles()?.forEach { f ->
             assertFalse("part file leaked: ${f.name}", f.name.endsWith(".part"))
         }
-        assertTrue(File(dir, "MusePhoneAgent-v7.2.1.apk").isFile)
         assertFalse(File(dir, "MusePhoneAgent-v7.2.1-module.zip").isFile)
-        // 失败时不应写 meta.json 宣告完成
         assertFalse(File(dir, "meta.json").isFile)
 
-        // 重试：模块成功，APK 不重复下载
+        // 重试：模块 zip 成功（校验通过后才下载旧成对包的独立 APK）
         transport.downloadFails.clear()
-        val apkCalls = transport.downloadCallsByUrl[apkUrl] ?: 0
         val retried = downloadReleasePair(context, release, prepared, transport).getOrThrow()
-        assertEquals(apkCalls, transport.downloadCallsByUrl[apkUrl])
         assertEquals(zipSha, sha256File(retried.moduleZipFile))
+        assertEquals(apkSha, sha256File(retried.apkFile!!))
         assertTrue(File(dir, "meta.json").isFile)
-        // 内容被篡改（模拟中间人）：下载校验必须失败并清理
+        // 内容被篡改（模拟中间人）：下载校验必须失败并清理，不写 meta
         val bad = FakeTransport()
         bad.payloads[apkUrl] = "tampered".toByteArray()
         bad.payloads[zipUrl] = zipBytes
         updateVersionDir(context, "7.2.1").deleteRecursively()
         assertTrue(downloadReleasePair(context, release, prepared, bad).isFailure)
         assertFalse(File(updateVersionDir(context, "7.2.1"), "meta.json").isFile)
+        assertFalse(File(updateVersionDir(context, "7.2.1"), "MusePhoneAgent-v7.2.1.apk").isFile)
     }
 
     @Test fun downloadPair_rejectsSizeMismatchAndMissingPayload() {
@@ -583,9 +617,138 @@ class V716UpdateCheckTest {
         assertTrue(guide.any { it.contains("手动重启") })
         assertTrue(guide.any { it.contains("不会自动刷入") })
         assertTrue(guide.any { it.contains("SukiSU") || it.contains("Magisk") })
-        // 成对拒绝时没有下载入口：缺校验值准备直接失败
+        // 附件不齐/缺校验值时没有下载入口：准备直接失败
         val apk = ReleaseAsset("MusePhoneAgent-v7.2.0.apk", 1L, "https://github.com/dl/a.apk", null)
         val zip = ReleaseAsset("MusePhoneAgent-v7.2.0-module.zip", 1L, "https://github.com/dl/m.zip", null)
         assertTrue(prepareReleasePair(ReleaseInfo("v7.2.0", "n", "", "", "", false, listOf(apk, zip)), null).isFailure)
+        assertTrue(prepareReleasePair(ReleaseInfo("v7.2.0", "n", "", "", "", false, listOf(apk)), null).isFailure)
+    }
+
+    // ---- 单包（模块 zip 内置 frontend.apk + manifest.json） ----
+
+    @Test fun singleModulePackage_downloadsOnlyOneZipAndListsHistory() {
+        val zipBytes = "single-module-zip-v720".toByteArray()
+        val zipSha = updateSha256Hex(zipBytes)
+        val zipUrl = "https://github.com/dl/v720-module.zip"
+        val release = ReleaseInfo(
+            "v7.2.0", "v7.2.0", "notes single", "", "", false,
+            listOf(
+                ReleaseAsset("MusePhoneAgent-v7.2.0-module.zip", zipBytes.size.toLong(), zipUrl, "sha256:$zipSha"),
+                ReleaseAsset("checksums.txt", 10L, "https://github.com/dl/checksums.txt", null),
+            ),
+        )
+        val prepared = prepareReleasePair(release, null).getOrThrow()
+        assertNull(prepared.apkSha256)
+        assertFalse(prepared.pair.legacyPair)
+        val transport = FakeTransport()
+        transport.payloads[zipUrl] = zipBytes
+        val progress = mutableListOf<Pair<Long, Long>>()
+        val downloaded = downloadReleasePair(context, release, prepared, transport, nowMs = 42L) { done, total ->
+            progress += done to total
+        }.getOrThrow()
+        // 只下单包 zip 一个附件，不下载独立 APK
+        assertEquals(1, transport.downloadCalls)
+        assertEquals(1, transport.downloadCallsByUrl[zipUrl])
+        assertTrue(downloaded.apkFile == null)
+        assertFalse(downloaded.legacyPair)
+        assertEquals(zipSha, sha256File(downloaded.moduleZipFile))
+        assertTrue(progress.isNotEmpty())
+        assertTrue(progress.last().first == progress.last().second)
+        assertFalse(File(downloaded.moduleZipFile.parentFile, ".${downloaded.moduleZipFile.name}.part").exists())
+        // meta 标注单包，历史列表能列出（不因缺独立 APK 丢弃）
+        val meta = org.json.JSONObject(File(updateVersionDir(context, "7.2.0"), "meta.json").readText())
+        assertEquals("single_module", meta.optString("package_mode"))
+        assertEquals("", meta.optString("apk_name"))
+        val history = listDownloadedVersions(context)
+        assertEquals(1, history.size)
+        assertEquals("7.2.0", history.first().version)
+        assertTrue(history.first().singleModule)
+        assertNull(history.first().apkFile)
+        assertTrue(history.first().moduleZipFile!!.isFile)
+        // 重复下载复用已校验 zip，不再发网络
+        val callsBefore = transport.downloadCalls
+        val reused = downloadReleasePair(context, release, prepared, transport, nowMs = 43L).getOrThrow()
+        assertEquals(callsBefore, transport.downloadCalls)
+        assertEquals(zipSha, reused.moduleSha256)
+    }
+
+    @Test fun singleModulePackage_shaMismatchFailsAndDoesNotEnterFlash() {
+        val zipBytes = "single-module-zip-v721".toByteArray()
+        val zipSha = updateSha256Hex(zipBytes)
+        val zipUrl = "https://github.com/dl/v721-module.zip"
+        val release = ReleaseInfo(
+            "v7.2.1", "v7.2.1", "notes", "", "", false,
+            listOf(ReleaseAsset("MusePhoneAgent-v7.2.1-module.zip", zipBytes.size.toLong(), zipUrl, "sha256:$zipSha")),
+        )
+        val prepared = prepareReleasePair(release, null).getOrThrow()
+        val bad = FakeTransport()
+        bad.payloads[zipUrl] = "tampered".toByteArray()
+        val failed = downloadReleasePair(context, release, prepared, bad)
+        assertTrue(failed.isFailure)
+        val dir = updateVersionDir(context, "7.2.1")
+        // 校验失败：清理 .part、不留目标 zip、不写 meta（不进刷入）
+        assertFalse(File(dir, "MusePhoneAgent-v7.2.1-module.zip").isFile)
+        assertFalse(File(dir, "meta.json").isFile)
+        dir.listFiles()?.forEach { f -> assertFalse(f.name.endsWith(".part")) }
+        assertTrue(listDownloadedVersions(context).isEmpty())
+    }
+
+    @Test fun incompleteAttachments_areRejectedWithExplicitReason() {
+        val apk = ReleaseAsset("MusePhoneAgent-v7.2.0.apk", 1L, "https://github.com/dl/a.apk", "sha256:" + sha("a"))
+        val zipNoSha = ReleaseAsset("MusePhoneAgent-v7.2.0-module.zip", 1L, "https://github.com/dl/m.zip", null)
+        // 只有 APK：提示不完整，不强行刷
+        val apkOnly = prepareReleasePair(ReleaseInfo("v7.2.0", "n", "", "", "", false, listOf(apk)), null)
+        assertTrue(apkOnly.isFailure)
+        assertTrue(apkOnly.exceptionOrNull()!!.message!!.contains("模块 zip"))
+        // 单包缺 SHA256：拒绝
+        val singleNoSha = prepareReleasePair(ReleaseInfo("v7.2.0", "n", "", "", "", false, listOf(zipNoSha)), null)
+        assertTrue(singleNoSha.isFailure)
+        assertTrue(singleNoSha.exceptionOrNull()!!.message!!.contains("SHA256"))
+        // 单包 + 冲突 checksums：拒绝
+        val zipSha = sha("m")
+        val zip = zipNoSha.copy(digest = "sha256:$zipSha")
+        val conflict = prepareReleasePair(
+            ReleaseInfo("v7.2.0", "n", "", "", "", false, listOf(zip)),
+            "${"f".repeat(64)}  ${zip.name}\n",
+        )
+        assertTrue(conflict.isFailure)
+    }
+
+    @Test fun legacyPair_downloadPathStillWorksAndIsMarked() {
+        val apkBytes = "legacy-apk".toByteArray()
+        val zipBytes = "legacy-zip".toByteArray()
+        val apkSha = updateSha256Hex(apkBytes)
+        val zipSha = updateSha256Hex(zipBytes)
+        val apkUrl = "https://github.com/dl/legacy.apk"
+        val zipUrl = "https://github.com/dl/legacy-module.zip"
+        val release = ReleaseInfo(
+            "v7.2.3", "v7.2.3", "legacy", "", "", false,
+            listOf(
+                ReleaseAsset("MusePhoneAgent-v7.2.3.apk", apkBytes.size.toLong(), apkUrl, "sha256:$apkSha"),
+                ReleaseAsset("MusePhoneAgent-v7.2.3-module.zip", zipBytes.size.toLong(), zipUrl, "sha256:$zipSha"),
+            ),
+        )
+        val prepared = prepareReleasePair(release, null).getOrThrow()
+        assertTrue(prepared.pair.legacyPair)
+        assertEquals(apkSha, prepared.apkSha256)
+        val transport = FakeTransport()
+        transport.payloads[apkUrl] = apkBytes
+        transport.payloads[zipUrl] = zipBytes
+        val downloaded = downloadReleasePair(context, release, prepared, transport).getOrThrow()
+        assertTrue(downloaded.legacyPair)
+        assertEquals(2, transport.downloadCalls)
+        assertEquals(apkSha, sha256File(downloaded.apkFile!!))
+        assertEquals(zipSha, sha256File(downloaded.moduleZipFile))
+        val history = listDownloadedVersions(context)
+        assertEquals(1, history.size)
+        assertFalse(history.first().singleModule)
+        assertEquals(apkSha, history.first().apkSha256)
+        // 旧成对包缺 APK 校验值 → 拒绝（兼容路径仍要求两个都校验）
+        assertTrue(
+            prepareReleasePair(
+                release.copy(assets = listOf(release.assets[0].copy(digest = null), release.assets[1])),
+                null,
+            ).isFailure,
+        )
     }
 }

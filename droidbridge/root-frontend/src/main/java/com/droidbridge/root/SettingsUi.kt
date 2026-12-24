@@ -48,7 +48,7 @@ import androidx.compose.material3.Switch
  * exactly one MuseTopBar with a back arrow), instead of stacked cards.
  */
 internal enum class SettingPage(val title: String, val subtitle: String) {
-    Agent("本地智能体", "账号池 Key · 模型 · 自检"),
+    Agent("模型", "渠道 · 默认模型 · 连接"),
     Mcp("Skill 能力", "远程工具服务 · 按需发现"),
     Trust("权限 · 设备信任", "角色 · 冻结 · 已配对设备"),
     Appearance("外观", "明暗模式 · 圆角 · 玻璃模糊 · 强调色"),
@@ -110,6 +110,32 @@ internal fun GroupedSettingsPage(
                     R.drawable.ic_terminal, "聊天诊断",
                     subtitle = "隧道 · root 回显 · 会话统计 · 模型池",
                 ) { open(ChatDiagnostics) }
+                var alarmMode by remember { mutableStateOf(loadAlarmMode(context)) }
+                var alarmSwitchHint by remember { mutableStateOf<String?>(null) }
+                MuseRow(
+                    R.drawable.ic_bug_report, "闹钟模式",
+                    subtitle = alarmSwitchHint ?: when (alarmMode) {
+                        AlarmMode.SYSTEM_CLOCK -> "系统时钟（点击切换到来电闹钟）"
+                        AlarmMode.CALL -> "来电闹钟（点击切换到系统时钟）"
+                    },
+                ) {
+                    val target = if (alarmMode == AlarmMode.SYSTEM_CLOCK) {
+                        AlarmMode.CALL
+                    } else {
+                        AlarmMode.SYSTEM_CLOCK
+                    }
+                    val result = performAlarmModeSwitch(context, target)
+                    alarmMode = result.activeMode
+                    alarmSwitchHint = if (result.success) {
+                        null
+                    } else {
+                        "切换失败已回滚：${result.failedAlarmIds.joinToString()}"
+                    }
+                }
+                MuseRow(
+                    R.drawable.ic_chat, "通知状态",
+                    subtitle = notificationStatusHint(currentNotificationStatus(context)),
+                ) { open(Diagnostics) }
                 MuseRow(
                     R.drawable.ic_chat, "Muse",
                     subtitle = "端到端加密", divider = false,
@@ -121,7 +147,7 @@ internal fun GroupedSettingsPage(
             SettingsGroupBlock(themeSettings.customText("节点与 Key 池")) {
                 MuseRow(
                     R.drawable.ic_smart_toy, SettingPage.Agent.title,
-                    subtitle = "账号池 Key · 模型 · 自检",
+                    subtitle = SettingPage.Agent.subtitle,
                 ) { open(SettingDetail(SettingPage.Agent.name)) }
                 MuseRow(
                     R.drawable.ic_lan, SettingPage.Pairing.title,
@@ -282,11 +308,7 @@ internal fun SettingDetailPage(page: SettingPage, themeSettings: ThemeSettings, 
         ) {
             Spacer(Modifier.size(4.dp))
             when (page) {
-                SettingPage.Agent -> {
-                    AgentSettingsSection(Modifier.fillMaxWidth())
-                    // v7.0 小任务10：接待员模型选择器（池列表拉取 + 任意切换写盘生效）。
-                    ReceptionistModelSection(Modifier.fillMaxWidth())
-                }
+                SettingPage.Agent -> ModelChannelsPage(onBack = onBack)
                 SettingPage.Mcp -> McpServersSection(Modifier.fillMaxWidth())
                 SettingPage.Trust -> TrustSection(Modifier.fillMaxWidth())
                 // v7.0 小任务3：外观页改为 SukiSU Ultra 主题设置布局

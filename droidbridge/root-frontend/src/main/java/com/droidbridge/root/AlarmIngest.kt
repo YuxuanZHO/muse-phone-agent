@@ -53,7 +53,11 @@ fun runAlarmReconcile(context: Context, nowMs: Long = System.currentTimeMillis()
         .filter { it.second == AlarmArbitration.REGISTER_NEW }
     toRegister.forEach { (id, _) ->
         loadAlarms(context).firstOrNull { it.id == id }?.let { entry ->
-            runCatching { registerAlarmClock(context, entry) }
+            if (loadAlarmMode(context) == AlarmMode.SYSTEM_CLOCK) {
+                addSystemClockAlarm(context, entry)
+            } else {
+                runCatching { registerAlarmClock(context, entry) }
+            }
             AlarmIngest.systemRegisteredIds.add(entry.id)
         }
     }
@@ -127,7 +131,12 @@ fun handleParsedAlarm(context: Context, message: ChatMessage, alarm: ParsedAlarm
                     context,
                     loadAlarms(context).filter { it.alarmId != alarmId } + entry,
                 )
-                registerAlarmClock(context, entry)
+                if (loadAlarmMode(context) == AlarmMode.SYSTEM_CLOCK) {
+                    // 系统时钟模式：添加失败抛错走下方重试/NACK，不假装（S6）
+                    addSystemClockAlarm(context, entry).getOrThrow()
+                } else {
+                    registerAlarmClock(context, entry)
+                }
                 AlarmIngest.systemRegisteredIds.add(entry.id)
                 AlarmIngest.systemRegisteredIds.removeAll(
                     loadAlarms(context).filter { it.alarmId == alarmId && it.id != entry.id }.map { it.id },
@@ -155,6 +164,9 @@ fun handleParsedAlarm(context: Context, message: ChatMessage, alarm: ParsedAlarm
                         android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE,
                     )
                     manager?.cancel(fire)
+                    if (loadAlarmMode(context) == AlarmMode.SYSTEM_CLOCK) {
+                        cancelSystemClockAlarm(context, old)
+                    }
                     cancelAlarmNotification(context, old.id)
                     AlarmIngest.systemRegisteredIds.remove(old.id)
                 }

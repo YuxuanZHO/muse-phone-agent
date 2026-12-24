@@ -40,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -88,9 +89,9 @@ import kotlinx.coroutines.launch
  * 主会话（云端同步）不可重命名、不可删除，与会话列表页行为一致。
  */
 
-/** 抽屉面板形状：左侧贴屏边方角，右侧 16dp 圆角（玻璃高光描边沿右缘）。 */
+/** 抽屉面板形状：四角统一圆角（玻璃高光描边沿四缘）。 */
 private val DrawerShape = RoundedCornerShape(
-    topStart = 0.dp, bottomStart = 0.dp, topEnd = 16.dp, bottomEnd = 16.dp,
+    topStart = 16.dp, bottomStart = 16.dp, topEnd = 16.dp, bottomEnd = 16.dp,
 )
 
 /** 抽屉外壳：由 PrivateChannelScreen 挂在 AiChatScreen 外层，抽屉状态记在那里。
@@ -138,15 +139,19 @@ fun ChatDrawer(
                     drawerState.targetValue == DrawerValue.Closed
                 ) {
                     Box(Modifier.width(300.dp).fillMaxHeight())
-                } else ChatDrawerContent(
-                    drawerState = drawerState,
-                    controller = controller,
-                    connected = connected,
-                    themeSettings = themeSettings,
-                    openSettings = openSettings,
-                    openDiagnostics = openDiagnostics,
-                    openTunnel = openTunnel,
-                )
+                } else key(dark) {
+                    // 主题深浅切换后重开抽屉强制新建玻璃组合，
+                    // 不残留旧主题的 frost/mask。
+                    ChatDrawerContent(
+                        drawerState = drawerState,
+                        controller = controller,
+                        connected = connected,
+                        themeSettings = themeSettings,
+                        openSettings = openSettings,
+                        openDiagnostics = openDiagnostics,
+                        openTunnel = openTunnel,
+                    )
+                }
             }
         },
         // v6.5 平滑遮罩：深色 0.62 / 浅色 0.48（中性黑/白雾面），随抽屉
@@ -700,7 +705,7 @@ fun museDrawerScrimColor(dark: Boolean): Color =
  * 浅色 ≈ (1-0.715)×(1-0.35)×(1-0.72) ≈ 5.2%（再乘模糊残余）。
  * blur 关时由不透明 L3 退路兜底，不靠本遮罩挡字。
  */
-fun museDrawerPanelMaskAlpha(dark: Boolean): Float = if (dark) 0.04f else 0.06f // v7.1.4 mask 压薄
+fun museDrawerPanelMaskAlpha(dark: Boolean): Float = if (dark) 0.55f else 0.45f // v7.1.7 不透明毛玻璃不透字
 
 /**
  * 抽屉层级隔离总透过率（纯函数，可单测）：模糊残余 × frosted 遮罩 ×

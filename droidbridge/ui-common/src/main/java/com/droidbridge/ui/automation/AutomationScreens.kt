@@ -45,6 +45,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -184,6 +185,7 @@ fun AutomationsRoute(
                             ListItem(
                                 headlineContent = { Text(stringResource(R.string.automations_empty)) },
                                 leadingContent = { Icon(painterResource(R.drawable.ic_status_unknown), contentDescription = null) },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                 modifier = Modifier.testTag("automations:empty"),
                             )
                         }
@@ -256,6 +258,7 @@ private fun AutomationListItem(row: AutomationRow, open: () -> Unit, setEnabled:
         trailingContent = {
             Switch(checked = row.enabled, onCheckedChange = setEnabled, modifier = Modifier.testTag("$tag:enabled"))
         },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.clickable(onClick = open).testTag(tag),
     )
 }
@@ -343,6 +346,7 @@ fun AutomationDetailRoute(
                                     modifier = Modifier.testTag("automation_detail:enabled"),
                                 )
                             },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         )
                     }
                     item(key = "steps") {
@@ -384,13 +388,14 @@ fun AutomationDetailRoute(
                     item(key = "history") { SectionHeader(R.string.automation_history) }
                     if (detail.history.isEmpty()) {
                         item(key = "history:empty") {
-                            ListItem(headlineContent = { Text(stringResource(R.string.automation_history_empty)) })
+                            ListItem(headlineContent = { Text(stringResource(R.string.automation_history_empty)) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent))
                         }
                     }
                     items(detail.history, key = AutomationExecutionRow::taskId) { execution ->
                         ListItem(
                             headlineContent = { Text(formatInstant(execution.triggeredAt)) },
                             supportingContent = { ExecutionSummary(execution) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             modifier = Modifier.clickable { openTask(execution.taskId) }
                                 .testTag("automation_detail:run:${execution.taskId}"),
                         )
@@ -569,6 +574,7 @@ private fun PlanForm(plan: AutomationPlan, viewModel: AutomationEditorViewModel)
                     ListItem(
                         headlineContent = { Text(stringResource(kind.label)) },
                         leadingContent = { Icon(painterResource(kind.icon), contentDescription = null) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier
                             .clickable {
                                 chooser = false
@@ -864,6 +870,7 @@ private fun AppField(packageName: String, tag: String, change: (String) -> Unit)
                     ListItem(
                         headlineContent = { Text(app.label) },
                         supportingContent = { Text(app.packageName) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier
                             .clickable {
                                 picking = false
@@ -1074,6 +1081,7 @@ private fun ErrorItem(retry: () -> Unit) {
                 Text(stringResource(R.string.action_retry))
             }
         },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     )
 }
 

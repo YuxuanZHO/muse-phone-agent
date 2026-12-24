@@ -33,8 +33,24 @@ fi
 set_perm_recursive "$MODPATH/framework" 0 0 0755 0644
 
 # The module and its frontend are one product: the frontend is installed with the module, or at the
-# first boot that can install packages when this installer cannot.
+# first boot that can install packages when this installer cannot. manifest.json pins the APK, so a
+# mismatch aborts the flash before anything is installed.
 if [ -f "$MODPATH/frontend.apk" ]; then
+    MANIFEST="$MODPATH/manifest.json"
+    [ -f "$MANIFEST" ] || abort "! Missing manifest.json; refusing to install the frontend"
+    EXPECTED_SHA=$(sed -n 's/.*"apkSha256"[[:space:]]*:[[:space:]]*"\([0-9a-fA-F]\{64\}\)".*/\1/p' "$MANIFEST" | head -n 1)
+    [ -n "$EXPECTED_SHA" ] || abort "! manifest.json has no apkSha256; refusing to install the frontend"
+    if command -v sha256sum >/dev/null 2>&1; then
+        ACTUAL_SHA=$(sha256sum "$MODPATH/frontend.apk" 2>/dev/null | sed -n 's/^\([0-9a-fA-F]\{64\}\)[[:space:]].*/\1/p')
+    else
+        ACTUAL_SHA=$(toybox sha256sum "$MODPATH/frontend.apk" 2>/dev/null | sed -n 's/^\([0-9a-fA-F]\{64\}\)[[:space:]].*/\1/p')
+    fi
+    [ -n "$ACTUAL_SHA" ] || abort "! Cannot hash frontend.apk"
+    EXPECTED_SHA=$(printf '%s' "$EXPECTED_SHA" | tr 'A-F' 'a-f')
+    ACTUAL_SHA=$(printf '%s' "$ACTUAL_SHA" | tr 'A-F' 'a-f')
+    if [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
+        abort "! frontend.apk sha256 mismatch: manifest=$EXPECTED_SHA actual=$ACTUAL_SHA; refusing to install"
+    fi
     ui_print "- Installing the DroidBridge Root app"
     if [ "$BOOTMODE" = "true" ] && sh "$MODPATH/frontend.sh"; then
         ui_print "- The app is installed"

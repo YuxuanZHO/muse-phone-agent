@@ -437,6 +437,7 @@ fun DataRoute(viewModel: DataViewModel, back: () -> Unit) {
                 ListItem(
                     headlineContent = { Text(stringResource(action.title)) },
                     leadingContent = { RowIcon(action.icon) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier
                         .clickable(enabled = state.running == null) { viewModel.request(action) }
                         .testTag("data:${action.tag}"),
@@ -489,6 +490,7 @@ fun AboutRoute(
                     headlineContent = { Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge) },
                     supportingContent = { Text("${packageInfo.versionName} (${packageInfo.longVersionCode})") },
                     leadingContent = { Image(icon, contentDescription = null, modifier = Modifier.size(56.dp)) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.testTag("about:app"),
                 )
             }
@@ -499,6 +501,7 @@ fun AboutRoute(
                         Text("${stringResource(R.string.about_abi)}  ${Build.SUPPORTED_ABIS.firstOrNull().orEmpty()}")
                     },
                     leadingContent = { RowIcon(R.drawable.ic_android) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.testTag("about:platform"),
                 )
             }
@@ -507,6 +510,7 @@ fun AboutRoute(
                     headlineContent = { Text(stringResource(R.string.about_mcp_protocol_version)) },
                     supportingContent = { Text(MCP_PROTOCOL_VERSION) },
                     leadingContent = { RowIcon(R.drawable.ic_tag) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.testTag("about:mcp_protocol"),
                 )
             }
@@ -514,6 +518,7 @@ fun AboutRoute(
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.about_licenses)) },
                     leadingContent = { RowIcon(R.drawable.ic_description) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable(onClick = openLicenses).testTag("about:licenses"),
                 )
             }
@@ -523,6 +528,7 @@ fun AboutRoute(
                         headlineContent = { Text(stringResource(R.string.about_repository)) },
                         supportingContent = { Text(url) },
                         leadingContent = { RowIcon(R.drawable.ic_code) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier
                             .clickable { openLink(context, url) }
                             .testTag("about:repository"),
@@ -552,6 +558,7 @@ fun LicensesRoute(entries: List<LicenseEntry>, notices: () -> String, back: () -
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.about_third_party_notices)) },
                     leadingContent = { Icon(painterResource(R.drawable.ic_description), contentDescription = null) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable { showingNotices = true }.testTag("licenses:third_party_notices"),
                 )
             }
@@ -562,6 +569,7 @@ fun LicensesRoute(entries: List<LicenseEntry>, notices: () -> String, back: () -
                     ListItem(
                         headlineContent = { Text(entry.name) },
                         supportingContent = { Text(entry.supportingText) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.testTag("licenses:${entry.name}"),
                     )
                 }

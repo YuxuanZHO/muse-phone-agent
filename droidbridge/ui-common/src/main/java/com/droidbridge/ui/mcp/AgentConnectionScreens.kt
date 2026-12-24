@@ -11,12 +11,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -62,6 +64,7 @@ fun AgentConnectionRoute(
                                 Text(stringResource(R.string.action_retry))
                             }
                         },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.testTag("agent:state"),
                     )
                 }
@@ -80,6 +83,7 @@ private fun WayRow(@StringRes title: Int, @DrawableRes icon: Int, @StringRes sta
         headlineContent = { Text(stringResource(title)) },
         supportingContent = if (label != null) ({ Text(stringResource(label)) }) else null,
         leadingContent = { RowIcon(icon) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.clickable(onClick = open).testTag(tag),
     )
 }

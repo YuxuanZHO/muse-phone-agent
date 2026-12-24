@@ -66,8 +66,8 @@ class V70StatusBarDrawerBlurTest {
 
     @Test
     fun drawerPanelMaskTranslucentForFlow() {
-        assertEquals(0.04f, museDrawerPanelMaskAlpha(true), 0.0001f)
-        assertEquals(0.06f, museDrawerPanelMaskAlpha(false), 0.0001f)
+        assertEquals(0.55f, museDrawerPanelMaskAlpha(true), 0.0001f) // v7.1.7 不透明毛玻璃
+        assertEquals(0.45f, museDrawerPanelMaskAlpha(false), 0.0001f)
     }
 
     @Test

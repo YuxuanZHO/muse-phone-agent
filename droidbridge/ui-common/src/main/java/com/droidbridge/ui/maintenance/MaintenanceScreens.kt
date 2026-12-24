@@ -16,6 +16,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -23,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -127,6 +129,7 @@ fun MaintenanceRecoveryRoute(viewModel: MaintenanceViewModel, onRecovered: () ->
                         ListItem(
                             headlineContent = { Text(stringResource(reason(maintenance))) },
                             leadingContent = { Icon(painterResource(R.drawable.ic_status_error), contentDescription = null) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             modifier = Modifier.testTag("maintenance:reason"),
                         )
                     }
@@ -134,6 +137,7 @@ fun MaintenanceRecoveryRoute(viewModel: MaintenanceViewModel, onRecovered: () ->
                         ListItem(
                             headlineContent = { Text(stringResource(R.string.action_export_diagnostics)) },
                             leadingContent = { Icon(painterResource(R.drawable.ic_download), contentDescription = null) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             modifier = Modifier
                                 .clickable(enabled = !state.working) { createDocument.launch(viewModel.fileName()) }
                                 .testTag("maintenance:export"),
@@ -143,6 +147,7 @@ fun MaintenanceRecoveryRoute(viewModel: MaintenanceViewModel, onRecovered: () ->
                         item {
                             ListItem(
                                 headlineContent = { Text(stringResource(R.string.data_reset_runtime_data)) },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                 modifier = Modifier
                                     .clickable(enabled = !state.working, onClick = viewModel::requestReset)
                                     .testTag("maintenance:reset"),

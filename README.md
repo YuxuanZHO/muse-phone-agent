@@ -4,7 +4,7 @@
 
 ## 项目是什么
 
-Muse 节点（Muse Phone Agent）是基于 DroidBridge 的自研 Android 应用 + Magisk 模块：在自有的 root Android 备用机上运行本机 MCP 服务器，让云端 AI 会话（Muse）通过私有 Tailscale（tsnet）隧道，在明确授权范围内操作手机。当前版本为 **v7.1.6**（`droidbridgeVersionName=7.1.6` / `droidbridgeVersionCode=7106000`，Rust workspace 版本 7.1.6）。
+Muse 节点（Muse Phone Agent）是基于 DroidBridge 的自研 Android 应用 + Magisk 模块：在自有的 root Android 备用机上运行本机 MCP 服务器，让云端 AI 会话（Muse）通过私有 Tailscale（tsnet）隧道，在明确授权范围内操作手机。当前版本为 **v7.1.8**（`droidbridgeVersionName=7.1.8` / `droidbridgeVersionCode=7108000`，Rust workspace 版本 7.1.8）。
 
 - 包名：`com.droidbridge.root`；Magisk 模块 id：`muse-phone-agent`
 - 技术栈：Kotlin（Compose）+ Rust + Go（tsnet 侧车）+ Python 辅助脚本
