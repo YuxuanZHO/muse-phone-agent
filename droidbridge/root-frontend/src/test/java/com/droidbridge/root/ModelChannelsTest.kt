@@ -317,6 +317,83 @@ class ModelChannelsTest {
         )
     }
 
+    // ---- 官方 / 订阅真实入口 ----
+
+    @Test
+    fun officialAndSubscriptionChannels_allCanOpenIncludingUnconfigured() {
+        val builtIns = initialModelChannels()
+        assertEquals(listOf("deepseek", "openai", "chatgpt", "claude"), builtIns.map { it.id })
+        builtIns.forEach { ch ->
+            assertTrue("内置渠道应可点进详情: ${ch.id}", canOpenChannel(ch))
+            assertTrue("待配置状态也应可打开: ${ch.id}", canOpenChannel(ch.copy(status = ChannelStatus.UNCONFIGURED)))
+        }
+        val customUnconfigured = ModelChannel(
+            id = "custom-1", name = "自填", group = ChannelGroup.CUSTOM,
+            baseUrl = "https://api.example.com/v1", status = ChannelStatus.UNCONFIGURED,
+        )
+        assertTrue(canOpenChannel(customUnconfigured))
+    }
+
+    @Test
+    fun officialPresetBaseUrlsAndConsoleUrls_areHttpsOfficialDomains() {
+        val builtIns = initialModelChannels().associateBy { it.id }
+        assertEquals("https://api.deepseek.com/v1", builtIns.getValue("deepseek").baseUrl)
+        assertEquals("https://api.openai.com/v1", builtIns.getValue("openai").baseUrl)
+        assertEquals(ChannelGroup.OFFICIAL, builtIns.getValue("deepseek").group)
+        assertEquals(ChannelGroup.OFFICIAL, builtIns.getValue("openai").group)
+        assertEquals(ChannelGroup.SUBSCRIPTION, builtIns.getValue("chatgpt").group)
+        assertEquals(ChannelGroup.SUBSCRIPTION, builtIns.getValue("claude").group)
+
+        assertEquals("https://platform.deepseek.com/api_keys", officialConsoleUrl("deepseek"))
+        assertEquals("https://platform.openai.com/api-keys", officialConsoleUrl("openai"))
+        assertNull(officialConsoleUrl("chatgpt"))
+        assertNull(officialConsoleUrl("claude"))
+        assertNull(officialConsoleUrl("custom-1"))
+
+        assertEquals("https://chatgpt.com/", subscriptionLoginUrl("chatgpt"))
+        assertEquals("https://claude.ai/login", subscriptionLoginUrl("claude"))
+        assertNull(subscriptionLoginUrl("deepseek"))
+        assertNull(subscriptionLoginUrl("openai"))
+        assertNull(subscriptionLoginUrl("custom-1"))
+
+        val allUrls = listOfNotNull(
+            officialConsoleUrl("deepseek"), officialConsoleUrl("openai"),
+            subscriptionLoginUrl("chatgpt"), subscriptionLoginUrl("claude"),
+        )
+        val allowedHosts = setOf("platform.deepseek.com", "platform.openai.com", "chatgpt.com", "claude.ai")
+        allUrls.forEach { url ->
+            val u = java.net.URI(url)
+            assertEquals("https", u.scheme)
+            assertTrue("仅允许 https 官网域名: $url", u.host in allowedHosts)
+        }
+    }
+
+    @Test
+    fun subscriptionLoginUrl_doesNotImplyOkOrConnectedStatus() {
+        val subs = initialModelChannels().filter { it.group == ChannelGroup.SUBSCRIPTION }
+        subs.forEach { ch ->
+            assertTrue(subscriptionLoginUrl(ch.id) != null)
+            assertTrue(ch.status != ChannelStatus.OK)
+            assertFalse(channelRowSubtitle(ch, null).contains("可用"))
+            assertEquals("官网登录 ›", channelActionLabel(ch))
+        }
+    }
+
+    @Test
+    fun channelLabelsAndSaveTransition_matchOfficialAndSubscriptionRules() {
+        val deepseek = initialModelChannels().first { it.id == "deepseek" }
+        assertEquals("官方 API · 预置地址 · 待填 Key", channelRowSubtitle(deepseek, null))
+        assertEquals("填 Key ›", channelActionLabel(deepseek))
+        assertEquals("官方订阅 · 浏览器登录", channelRowSubtitle(initialModelChannels().first { it.id == "chatgpt" }, null))
+        assertEquals("待配置", channelStatusLabel(ChannelStatus.UNCONFIGURED))
+
+        // 填 key 保存后不再停留 UNCONFIGURED；仅改 key 不把已 OK 的渠道打回 UNTESTED
+        assertEquals(ChannelStatus.UNTESTED, nextStatusAfterChannelSave(ChannelStatus.UNCONFIGURED, false, true))
+        assertEquals(ChannelStatus.UNTESTED, nextStatusAfterChannelSave(ChannelStatus.UNCONFIGURED, true, false))
+        assertEquals(ChannelStatus.OK, nextStatusAfterChannelSave(ChannelStatus.OK, false, true))
+        assertEquals(ChannelStatus.UNCONFIGURED, nextStatusAfterChannelSave(ChannelStatus.UNCONFIGURED, false, false))
+    }
+
     // ---- 防回归：SettingDetailPage 父 Column 已 verticalScroll，根 Column 不可再嵌套滚动 ----
 
     @Test
@@ -341,5 +418,133 @@ class ModelChannelsTest {
             .substringBefore("verticalArrangement = Arrangement.spacedBy(18.dp)")
         assertTrue("根 Column 应使用 fillMaxWidth", rootColumnBlock.contains(".fillMaxWidth()"))
         assertFalse("根 Column 不应使用 fillMaxSize", rootColumnBlock.contains(".fillMaxSize()"))
+    }
+
+    // ---- V720：充值/用量 URL 白名单 https ----
+
+    @Test
+    fun officialRechargeAndUsageUrls_matchExpectedAndPassHttpsWhitelist() {
+        assertEquals("https://platform.deepseek.com/top_up", officialRechargeUrl("deepseek"))
+        assertEquals("https://platform.deepseek.com/usage", officialUsageUrl("deepseek"))
+        assertEquals(
+            "https://platform.openai.com/settings/organization/billing/overview",
+            officialRechargeUrl("openai"),
+        )
+        assertEquals("https://platform.openai.com/usage", officialUsageUrl("openai"))
+        assertNull(officialRechargeUrl("chatgpt"))
+        assertNull(officialUsageUrl("claude"))
+        assertNull(officialRechargeUrl("custom-1"))
+        assertNull(officialUsageUrl("unknown"))
+
+        listOfNotNull(
+            officialRechargeUrl("deepseek"), officialUsageUrl("deepseek"),
+            officialRechargeUrl("openai"), officialUsageUrl("openai"),
+            subscriptionLoginUrl("chatgpt"), subscriptionLoginUrl("claude"),
+        ).forEach { url ->
+            assertTrue("应在 https 官网白名单内: $url", isAllowedOfficialHttpsUrl(url))
+        }
+
+        assertFalse(isAllowedOfficialHttpsUrl("http://platform.deepseek.com/top_up"))
+        assertFalse(isAllowedOfficialHttpsUrl("https://platform.deepseek.com.evil.example/top_up"))
+        assertFalse(isAllowedOfficialHttpsUrl("https://user:pass@platform.deepseek.com/top_up"))
+        assertFalse(isAllowedOfficialHttpsUrl("javascript:alert(1)"))
+        assertFalse(isAllowedOfficialHttpsUrl("not a url"))
+        assertFalse(isAllowedOfficialHttpsUrl(""))
+    }
+
+    // ---- V720：DeepSeek 余额 JSON 解析（正常 / 非法不假成功） ----
+
+    @Test
+    fun parseDeepSeekBalanceJson_validResponsesReturnBalances() {
+        val r = parseDeepSeekBalanceJson(
+            """{"is_available":true,"balance_infos":[{"currency":"CNY","total_balance":"12.50","granted_balance":"2.00","topped_up_balance":"10.50"}]}""",
+        )
+        assertTrue(r.isSuccess)
+        assertEquals(
+            ChannelBalance("12.50", "2.00", "10.50", "CNY"),
+            r.getOrNull(),
+        )
+
+        // 多币种优先 CNY
+        val multi = parseDeepSeekBalanceJson(
+            """{"balance_infos":[{"currency":"USD","total_balance":"1.00","granted_balance":"0.00","topped_up_balance":"1.00"},{"currency":"CNY","total_balance":"20.0","granted_balance":"5.0","topped_up_balance":"15.0"}]}""",
+        )
+        assertEquals("20.0", multi.getOrNull()?.totalBalance)
+        assertEquals("15.0", multi.getOrNull()?.toppedUpBalance)
+    }
+
+    @Test
+    fun parseDeepSeekBalanceJson_invalidOrMissingFieldsFailHonestly() {
+        assertTrue(parseDeepSeekBalanceJson("not json").isFailure)
+        assertTrue(parseDeepSeekBalanceJson("<html>login</html>").isFailure)
+        assertTrue(parseDeepSeekBalanceJson("{}").isFailure)
+        assertTrue(parseDeepSeekBalanceJson("""{"balance_infos":[]}""").isFailure)
+        assertTrue(parseDeepSeekBalanceJson("""{"balance_infos":[{}]}""").isFailure)
+        assertTrue(
+            parseDeepSeekBalanceJson(
+                """{"balance_infos":[{"currency":"CNY","total_balance":"abc","granted_balance":"0","topped_up_balance":"0"}]}""",
+            ).isFailure,
+        )
+        // 不假造成 ¥0.00
+        val missingGranted = parseDeepSeekBalanceJson(
+            """{"balance_infos":[{"currency":"CNY","total_balance":"10.00","topped_up_balance":"10.00"}]}""",
+        )
+        assertTrue(missingGranted.isFailure)
+    }
+
+    @Test
+    fun balanceCardModel_noKeyShowsDashAndOpenAiShowsWebOnly() {
+        val noKey = balanceCardModel("deepseek", hasSavedKey = false, balance = null)
+        assertEquals("--", noKey.topUpText)
+        assertEquals("--", noKey.grantedText)
+        assertEquals("设置 API Key 后可查询", noKey.hint)
+        assertFalse(noKey.canQueryApi)
+        assertTrue(noKey.showDeductionNote)
+
+        val openai = balanceCardModel("openai", hasSavedKey = true, balance = null)
+        assertEquals("官网查看", openai.topUpText)
+        assertEquals("官网查看", openai.grantedText)
+        assertFalse(openai.canQueryApi)
+        assertTrue(openai.showWebOnly)
+        assertFalse(openai.showDeductionNote)
+    }
+
+    // ---- V720：订阅弹层 URL 与状态不变 ----
+
+    @Test
+    fun subscriptionLoginSheetInfo_validUrlsHonestStatusAndDoesNotChangeChannelStatus() {
+        val subs = initialModelChannels().filter { it.group == ChannelGroup.SUBSCRIPTION }
+        val expectedTitles = mapOf("chatgpt" to "登录 ChatGPT", "claude" to "登录 Claude")
+        subs.forEach { ch ->
+            val info = subscriptionLoginSheetInfo(ch)
+            assertTrue(info != null)
+            assertEquals(expectedTitles[ch.id], info!!.title)
+            assertEquals(subscriptionLoginUrl(ch.id), info.loginUrl)
+            assertTrue(isAllowedOfficialHttpsUrl(info.loginUrl))
+            assertEquals("等待你在浏览器完成登录，完成后返回本页", info.statusText)
+            assertTrue(info.notice.contains("订阅登录不等于 API Key"))
+            assertFalse(info.statusText.contains("已连接") || info.statusText.contains("登录成功"))
+
+            ChannelStatus.entries.forEach { status ->
+                assertEquals(status, channelStatusAfterSubscriptionSheet(status))
+                assertEquals(status, channelStatusAfterSubscriptionSheet(ch.copy(status = status).status))
+            }
+        }
+        val deepseek = initialModelChannels().first { it.id == "deepseek" }
+        assertNull(subscriptionLoginSheetInfo(deepseek))
+    }
+
+    // ---- V720：API Key 行文案未设置/已保存 & 清除动作 ----
+
+    @Test
+    fun apiKeyRowLabels_savedAndUnset() {
+        assertEquals("DeepSeek API Key", apiKeyRowLabel("DeepSeek"))
+        assertEquals("OpenAI API Key", apiKeyRowLabel(" OpenAI "))
+        assertEquals("未设置 ›", apiKeyRowValue(savedKeyPresent = false))
+        assertEquals("已保存 ›", apiKeyRowValue(savedKeyPresent = true))
+        assertFalse(shouldShowClearApiKeyAction(false))
+        assertTrue(shouldShowClearApiKeyAction(true))
+        assertEquals("清除 API Key（退出）", clearApiKeyButtonLabel())
+        assertEquals("未绑定官网账号 · 用 API Key 接入", officialAccountSubtitle(false))
     }
 }

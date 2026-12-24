@@ -1,6 +1,8 @@
 package com.droidbridge.root
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,10 +15,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -85,6 +91,7 @@ internal fun ModelChannelsPage(
         mutableStateOf(savedSelection?.defaultMode ?: DefaultModelMode.LAST_USED)
     }
     var screen by remember { mutableStateOf<ChannelScreen>(ChannelScreen.List) }
+    var subscriptionSheetChannelId by remember { mutableStateOf<String?>(null) }
 
     val resolvedSelection = resolveDefault(selection, channels, modelsByChannel)
     val activeChannel = when (val s = screen) {
@@ -135,7 +142,13 @@ internal fun ModelChannelsPage(
                         mode = DefaultModelMode.FIXED
                         saveDefaultSelection(context, nextSel)
                     },
-                    onOpenChannel = { ch -> screen = ChannelScreen.Detail(ch.id) },
+                    onOpenChannel = { ch ->
+                        if (ch.group == ChannelGroup.SUBSCRIPTION && subscriptionLoginSheetInfo(ch) != null) {
+                            subscriptionSheetChannelId = ch.id
+                        } else {
+                            screen = ChannelScreen.Detail(ch.id)
+                        }
+                    },
                     onAddChannel = { screen = ChannelScreen.Add },
                 )
             }
@@ -212,6 +225,13 @@ internal fun ModelChannelsPage(
                             channels = updated
                             screen = ChannelScreen.List
                         },
+                        onOpenSubscriptionLogin = { subId -> subscriptionSheetChannelId = subId },
+                        onClearSavedKey = {
+                            val cleared = ChannelKeyStore.clearKey(context, ch.id)
+                            if (cleared) {
+                                hasKeyByChannel = hasKeyByChannel + (ch.id to false)
+                            }
+                        },
                     )
                 }
             }
@@ -237,6 +257,7 @@ internal fun ModelChannelsPage(
                                 if (!ChannelKeyStore.clearKey(context, ch.id)) return@ChannelEditScreen false
                             }
                             val endpointChanged = ch.baseUrl != normalized || ch.protocol != protocol
+                            val keyChanged = newKeyOrNull != null || clearKey
                             val updated = channels.map { c ->
                                 if (c.id == ch.id) {
                                     c.copy(
@@ -244,7 +265,7 @@ internal fun ModelChannelsPage(
                                         protocol = protocol,
                                         baseUrl = normalized,
                                         extraHeaders = sanitizeExtraHeaders(headers),
-                                        status = if (endpointChanged) ChannelStatus.UNTESTED else c.status,
+                                        status = nextStatusAfterChannelSave(c.status, endpointChanged, keyChanged),
                                         lastTestedAtMs = if (endpointChanged) null else c.lastTestedAtMs,
                                     )
                                 } else c
@@ -301,6 +322,19 @@ internal fun ModelChannelsPage(
                 )
             }
         }
+    }
+
+    val sheetChannel = subscriptionSheetChannelId?.let { id -> channels.firstOrNull { it.id == id } }
+    val sheetInfo = sheetChannel?.let(::subscriptionLoginSheetInfo)
+    if (sheetInfo != null && sheetChannel != null) {
+        SubscriptionLoginBottomSheet(
+            info = sheetInfo,
+            onDismiss = { subscriptionSheetChannelId = null },
+            onOpenDetail = {
+                subscriptionSheetChannelId = null
+                screen = ChannelScreen.Detail(sheetInfo.channelId)
+            },
+        )
     }
 }
 
@@ -381,7 +415,7 @@ internal fun saveDefaultSelection(
     )
 }
 
-/** 初始内置渠道：官方与订阅占位（未接入）；自定义分组初始为空，不预置任何自定义渠道名。 */
+/** 初始内置渠道：官方 API 与订阅入口；自定义分组初始为空，不预置任何自定义渠道名。 */
 internal fun initialModelChannels(): List<ModelChannel> = listOf(
     ModelChannel(
         id = "deepseek",
@@ -414,8 +448,247 @@ internal fun initialModelChannels(): List<ModelChannel> = listOf(
     ),
 )
 
-internal fun canOpenChannel(channel: ModelChannel): Boolean =
-    channel.group == ChannelGroup.CUSTOM && channel.status != ChannelStatus.UNCONFIGURED
+internal fun canOpenChannel(channel: ModelChannel): Boolean = true
+
+internal fun officialConsoleUrl(channelId: String): String? = when (channelId) {
+    "deepseek" -> "https://platform.deepseek.com/api_keys"
+    "openai" -> "https://platform.openai.com/api-keys"
+    else -> null
+}
+
+internal fun subscriptionLoginUrl(channelId: String): String? = when (channelId) {
+    "chatgpt" -> "https://chatgpt.com/"
+    "claude" -> "https://claude.ai/login"
+    else -> null
+}
+
+internal fun nextStatusAfterChannelSave(
+    current: ChannelStatus,
+    endpointChanged: Boolean,
+    keyChanged: Boolean,
+): ChannelStatus = when {
+    endpointChanged -> ChannelStatus.UNTESTED
+    keyChanged && current == ChannelStatus.UNCONFIGURED -> ChannelStatus.UNTESTED
+    else -> current
+}
+
+internal fun channelStatusLabel(status: ChannelStatus): String = when (status) {
+    ChannelStatus.OK -> "可用"
+    ChannelStatus.FAILED -> "不可用"
+    ChannelStatus.UNTESTED -> "未测试"
+    ChannelStatus.UNCONFIGURED -> "待配置"
+}
+
+internal fun channelActionLabel(channel: ModelChannel): String = when {
+    channel.group == ChannelGroup.SUBSCRIPTION && channel.status == ChannelStatus.UNCONFIGURED -> "官网登录 ›"
+    channel.status == ChannelStatus.UNCONFIGURED -> "填 Key ›"
+    else -> "›"
+}
+
+internal fun channelRowSubtitle(channel: ModelChannel, modelCount: Int?): String = when {
+    channel.group == ChannelGroup.OFFICIAL && channel.status == ChannelStatus.UNCONFIGURED ->
+        "官方 API · 预置地址 · 待填 Key"
+    channel.group == ChannelGroup.SUBSCRIPTION ->
+        if (modelCount != null) "官方订阅 · 浏览器登录 · $modelCount 个模型" else "官方订阅 · 浏览器登录"
+    else -> buildString {
+        append(
+            when (channel.group) {
+                ChannelGroup.OFFICIAL -> "官方 API"
+                ChannelGroup.SUBSCRIPTION -> "官方订阅"
+                ChannelGroup.CUSTOM -> "${channel.protocol.label} 兼容"
+            },
+        )
+        if (modelCount != null) append(" · $modelCount 个模型")
+        append(" · ${channelStatusLabel(channel.status)}")
+    }
+}
+
+internal const val SUBSCRIPTION_LOGIN_NOTICE =
+    "订阅登录在浏览器完成；订阅账号不等于 API Key，不能直接当 API 渠道调用，如需 API 请到官方分组填 Key"
+
+/** 仅打开系统浏览器访问官网，绝不修改渠道连接状态。 */
+private fun openOfficialUrlInBrowser(context: Context, url: String) {
+    runCatching {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    }
+}
+
+// ---- 官方充值/用量 URL 白名单、订阅弹层与余额纯函数 ------------------------------
+
+private val ALLOWED_OFFICIAL_HTTPS_HOSTS = setOf(
+    "platform.deepseek.com",
+    "platform.openai.com",
+    "chatgpt.com",
+    "claude.ai",
+)
+
+internal fun isAllowedOfficialHttpsUrl(url: String): Boolean {
+    val uri = runCatching { java.net.URI(url.trim()) }.getOrNull() ?: return false
+    if (!uri.scheme.equals("https", ignoreCase = true)) return false
+    if (uri.userInfo != null) return false
+    val host = uri.host?.lowercase(Locale.getDefault()) ?: return false
+    return host in ALLOWED_OFFICIAL_HTTPS_HOSTS
+}
+
+internal fun officialRechargeUrl(channelId: String): String? = when (channelId) {
+    "deepseek" -> "https://platform.deepseek.com/top_up"
+    "openai" -> "https://platform.openai.com/settings/organization/billing/overview"
+    else -> null
+}
+
+internal fun officialUsageUrl(channelId: String): String? = when (channelId) {
+    "deepseek" -> "https://platform.deepseek.com/usage"
+    "openai" -> "https://platform.openai.com/usage"
+    else -> null
+}
+
+internal data class SubscriptionLoginSheetInfo(
+    val channelId: String,
+    val title: String,
+    val loginUrl: String,
+    val statusText: String,
+    val notice: String,
+)
+
+internal const val SUBSCRIPTION_SHEET_STATUS = "等待你在浏览器完成登录，完成后返回本页"
+internal const val SUBSCRIPTION_SHEET_NOTICE = "订阅登录不等于 API Key，不能直接当 API 渠道调用"
+internal const val SUBSCRIPTION_COPIED_FEEDBACK = "已复制登录链接，可粘贴到浏览器打开"
+
+internal fun subscriptionLoginSheetInfo(channel: ModelChannel): SubscriptionLoginSheetInfo? {
+    val url = subscriptionLoginUrl(channel.id) ?: return null
+    if (!isAllowedOfficialHttpsUrl(url)) return null
+    val title = when (channel.id) {
+        "chatgpt" -> "登录 ChatGPT"
+        "claude" -> "登录 Claude"
+        else -> return null
+    }
+    return SubscriptionLoginSheetInfo(
+        channelId = channel.id,
+        title = title,
+        loginUrl = url,
+        statusText = SUBSCRIPTION_SHEET_STATUS,
+        notice = SUBSCRIPTION_SHEET_NOTICE,
+    )
+}
+
+/** 打开/关闭/重新打开订阅弹层绝不修改渠道状态，绝不假装检测到登录。 */
+internal fun channelStatusAfterSubscriptionSheet(current: ChannelStatus): ChannelStatus = current
+
+internal fun officialAccountSubtitle(savedKeyPresent: Boolean): String =
+    if (savedKeyPresent) "已配置 API Key · 未绑定官网账号" else "未绑定官网账号 · 用 API Key 接入"
+
+internal fun apiKeyRowLabel(channelName: String): String = "${channelName.trim()} API Key"
+
+internal fun apiKeyRowValue(savedKeyPresent: Boolean): String = if (savedKeyPresent) "已保存 ›" else "未设置 ›"
+
+internal fun clearApiKeyButtonLabel(): String = "清除 API Key（退出）"
+
+internal fun shouldShowClearApiKeyAction(savedKeyPresent: Boolean): Boolean = savedKeyPresent
+
+internal data class ChannelBalance(
+    val totalBalance: String,
+    val grantedBalance: String,
+    val toppedUpBalance: String,
+    val currency: String,
+)
+
+internal const val DEEPSEEK_BALANCE_URL = "https://api.deepseek.com/user/balance"
+
+internal fun parseDeepSeekBalanceJson(body: String): Result<ChannelBalance> = runCatching {
+    val root = org.json.JSONObject(body)
+    val infos = root.getJSONArray("balance_infos")
+    require(infos.length() > 0) { "balance_infos 为空" }
+    var chosen: org.json.JSONObject? = null
+    for (i in 0 until infos.length()) {
+        val item = infos.optJSONObject(i) ?: continue
+        if (item.optString("currency", "").equals("CNY", ignoreCase = true)) {
+            chosen = item
+            break
+        }
+        if (chosen == null) chosen = item
+    }
+    val obj = chosen ?: throw IllegalArgumentException("balance_infos 无有效对象")
+    val total = obj.optString("total_balance", "").trim()
+    val granted = obj.optString("granted_balance", "").trim()
+    val toppedUp = obj.optString("topped_up_balance", "").trim()
+    require(total.isNotEmpty() && total.toBigDecimalOrNull() != null) { "total_balance 非法" }
+    require(granted.isNotEmpty() && granted.toBigDecimalOrNull() != null) { "granted_balance 非法" }
+    require(toppedUp.isNotEmpty() && toppedUp.toBigDecimalOrNull() != null) { "topped_up_balance 非法" }
+    ChannelBalance(
+        totalBalance = total,
+        grantedBalance = granted,
+        toppedUpBalance = toppedUp,
+        currency = obj.optString("currency", "CNY").ifBlank { "CNY" },
+    )
+}
+
+internal data class BalanceCardModel(
+    val topUpText: String,
+    val grantedText: String,
+    val hint: String,
+    val canQueryApi: Boolean,
+    val showWebOnly: Boolean,
+    val showDeductionNote: Boolean,
+)
+
+internal fun balanceCardModel(
+    channelId: String,
+    hasSavedKey: Boolean,
+    balance: ChannelBalance?,
+): BalanceCardModel = when (channelId) {
+    "deepseek" -> BalanceCardModel(
+        topUpText = balance?.toppedUpBalance ?: "--",
+        grantedText = balance?.grantedBalance ?: "--",
+        hint = if (!hasSavedKey) "设置 API Key 后可查询" else "已保存 API Key，可查询实时余额",
+        canQueryApi = hasSavedKey,
+        showWebOnly = false,
+        showDeductionNote = true,
+    )
+    "openai" -> BalanceCardModel(
+        topUpText = "官网查看",
+        grantedText = "官网查看",
+        hint = "OpenAI 无公开余额接口，请在官网查看",
+        canQueryApi = false,
+        showWebOnly = true,
+        showDeductionNote = false,
+    )
+    else -> BalanceCardModel("--", "--", "设置 API Key 后可查询", hasSavedKey, false, false)
+}
+
+internal fun fetchDeepSeekBalance(
+    apiKey: String,
+    connectionFactory: ((String) -> HttpURLConnection)? = null,
+): Result<ChannelBalance> {
+    val key = apiKey.trim()
+    if (key.isEmpty()) return Result.failure(IllegalArgumentException("未设置 API Key"))
+    var connection: HttpURLConnection? = null
+    return try {
+        connection = if (connectionFactory != null) {
+            connectionFactory(DEEPSEEK_BALANCE_URL)
+        } else {
+            URL(DEEPSEEK_BALANCE_URL).openConnection() as? HttpURLConnection
+        } ?: return Result.failure(IllegalStateException("不支持的连接类型"))
+        connection.requestMethod = "GET"
+        connection.connectTimeout = 10_000
+        connection.readTimeout = 10_000
+        connection.instanceFollowRedirects = false
+        connection.setRequestProperty("Accept", "application/json")
+        connection.setRequestProperty("Authorization", "Bearer $key")
+        val code = connection.responseCode
+        if (code !in 200..299) {
+            Result.failure(IllegalStateException(classifyHttpError(code)))
+        } else {
+            val body = connection.inputStream.bufferedReader().use { it.readText() }
+            parseDeepSeekBalanceJson(body)
+        }
+    } catch (_: SocketTimeoutException) {
+        Result.failure(IllegalStateException("余额查询超时（10 秒）"))
+    } catch (_: Exception) {
+        Result.failure(IllegalStateException("余额查询失败：请检查网络"))
+    } finally {
+        connection?.disconnect()
+    }
+}
 
 internal fun nextCustomChannelId(channels: List<ModelChannel>): String {
     val used = channels.map { it.id }.toSet()
@@ -760,22 +1033,7 @@ private fun ChannelRow(
     onClick: (() -> Unit)?,
 ) {
     val palette = LocalMuseAppearance.current.palette
-    val statusLabel = when (channel.status) {
-        ChannelStatus.OK -> "可用"
-        ChannelStatus.FAILED -> "不可用"
-        ChannelStatus.UNTESTED -> "未测试"
-        ChannelStatus.UNCONFIGURED -> "未接入"
-    }
-    val groupLabel = when (channel.group) {
-        ChannelGroup.OFFICIAL -> "账号"
-        ChannelGroup.SUBSCRIPTION -> "官方订阅"
-        ChannelGroup.CUSTOM -> "${channel.protocol.label} 兼容"
-    }
-    val subtitle = buildString {
-        append(groupLabel)
-        if (modelCount != null) append(" · $modelCount 个模型")
-        append(" · $statusLabel")
-    }
+    val subtitle = channelRowSubtitle(channel, modelCount)
     val dotColor = if (channel.status == ChannelStatus.OK) palette.ok else palette.subText
     val initial = channel.name.trim().take(1).uppercase(Locale.getDefault())
 
@@ -803,6 +1061,14 @@ private fun ChannelRow(
             Text(text = subtitle, fontSize = 13.sp, color = palette.subText)
         }
         Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
+        if (onClick != null) {
+            Text(
+                text = channelActionLabel(channel),
+                fontSize = 13.sp,
+                color = palette.accent,
+                modifier = Modifier.testTag("channel:action-${channel.id}"),
+            )
+        }
     }
 }
 
@@ -910,48 +1176,79 @@ private fun ChannelDetailScreen(
     onTestResult: (result: ChannelTestResult, testedBaseUrl: String, testedKey: String?, testedProtocol: ChannelProtocol, testedHeaders: Map<String, String>) -> Unit,
     onSelectDefault: (ChannelModel) -> Unit,
     onDeleteChannel: () -> Unit,
+    onOpenSubscriptionLogin: (String) -> Unit,
+    onClearSavedKey: () -> Unit,
 ) {
     val palette = LocalMuseAppearance.current.palette
+    val context = LocalContext.current
     val host = channelHost(channel.baseUrl)
-    val statusLabel = when (channel.status) {
-        ChannelStatus.OK -> "可用"
-        ChannelStatus.FAILED -> "不可用"
-        ChannelStatus.UNTESTED -> "未测试"
-        ChannelStatus.UNCONFIGURED -> "未接入"
+    val isOfficial = channel.group == ChannelGroup.OFFICIAL
+    val isSubscription = channel.group == ChannelGroup.SUBSCRIPTION
+
+    if (isOfficial) {
+        OfficialAccountDetailContent(
+            channel = channel,
+            savedKeyPresent = savedKeyPresent,
+            onEdit = onEdit,
+            onBack = onBack,
+        )
+    } else {
+        PageHeader(
+            title = channel.name,
+            subtitle = if (isSubscription) "官网订阅登录" else "渠道详情",
+            onBack = onBack,
+            trailing = {
+                MuseButton(onClick = onEdit, style = MuseButtonStyle.Tonal, modifier = Modifier.testTag("channel:detail-edit")) {
+                    Text("编辑")
+                }
+            },
+        )
     }
-    val statusColor = if (channel.status == ChannelStatus.OK) palette.ok else palette.subText
 
-    PageHeader(
-        title = channel.name,
-        subtitle = "渠道详情",
-        onBack = onBack,
-        trailing = {
-            MuseButton(onClick = onEdit, style = MuseButtonStyle.Tonal, modifier = Modifier.testTag("channel:detail-edit")) {
-                Text("编辑")
+    if (!isOfficial) {
+        MuseCard(Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(palette.subText))
+                    Text(
+                        text = "渠道状态：${channelStatusLabel(channelStatusAfterSubscriptionSheet(channel.status))}${host?.let { " · $it" }.orEmpty()}",
+                        fontSize = 14.sp,
+                        color = palette.text,
+                    )
+                }
+                Text(
+                    text = "模型数：${models.size} · 协议：${channel.protocol.label}",
+                    fontSize = 13.sp,
+                    color = palette.subText,
+                    modifier = Modifier.testTag("channel:detail-summary"),
+                )
             }
-        },
-    )
+        }
+    }
 
-    MuseCard(Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(statusColor))
-                Text(text = "可用状态：$statusLabel${host?.let { " · $it" }.orEmpty()}", fontSize = 14.sp, color = palette.text)
+    if (isSubscription) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            MuseButton(
+                onClick = { onOpenSubscriptionLogin(channel.id) },
+                style = MuseButtonStyle.Filled,
+                modifier = Modifier.fillMaxWidth().testTag("channel:open-subscription-login"),
+            ) {
+                Text("官网登录 ›")
             }
             Text(
-                text = "模型数：${models.size} · 协议：${channel.protocol.label}",
-                fontSize = 13.sp,
+                text = SUBSCRIPTION_LOGIN_NOTICE,
+                fontSize = 12.sp,
                 color = palette.subText,
-                modifier = Modifier.testTag("channel:detail-summary"),
+                modifier = Modifier.testTag("channel:subscription-notice"),
             )
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ChannelGroupTitle("连接")
+        ChannelGroupTitle(if (isOfficial) "API Key 与连接" else "连接")
         MuseCard(Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -960,22 +1257,20 @@ private fun ChannelDetailScreen(
                 DetailValueRow(label = "Base URL", value = channel.baseUrl, testTag = "channel:detail-baseurl", onClick = onEdit)
                 HorizontalDivider(color = palette.subText.copy(alpha = 0.14f))
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onEdit() }
+                        .testTag("channel:edit-key"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("API Key", fontSize = 15.sp, color = palette.text)
-                        Text(
-                            text = maskChannelKey(if (savedKeyPresent) "saved" else null),
-                            fontSize = 12.sp,
-                            color = palette.subText,
-                            modifier = Modifier.testTag("channel:key-state"),
-                        )
-                    }
-                    MuseButton(onClick = onEdit, style = MuseButtonStyle.Outline, modifier = Modifier.testTag("channel:edit-key")) {
-                        Text(if (savedKeyPresent) "进入编辑 ›" else "去设置 ›")
-                    }
+                    Text(apiKeyRowLabel(channel.name), fontSize = 15.sp, color = palette.text, modifier = Modifier.weight(1f))
+                    Text(
+                        text = apiKeyRowValue(savedKeyPresent),
+                        fontSize = 14.sp,
+                        color = palette.subText,
+                        modifier = Modifier.testTag("channel:key-state"),
+                    )
                 }
                 HorizontalDivider(color = palette.subText.copy(alpha = 0.14f))
                 ChannelTestSection(
@@ -1026,12 +1321,282 @@ private fun ChannelDetailScreen(
         }
     }
 
-    MuseButton(
-        onClick = onDeleteChannel,
-        style = MuseButtonStyle.Danger,
-        modifier = Modifier.fillMaxWidth().testTag("channel:delete"),
+    val consoleUrl = officialConsoleUrl(channel.id)
+    if (consoleUrl != null) {
+        MuseButton(
+            onClick = { openOfficialUrlInBrowser(context, consoleUrl) },
+            style = MuseButtonStyle.Tonal,
+            modifier = Modifier.fillMaxWidth().testTag("channel:get-api-key"),
+        ) {
+            Text("获取 API Key ›")
+        }
+    }
+
+    if (channel.group != ChannelGroup.CUSTOM && shouldShowClearApiKeyAction(savedKeyPresent)) {
+        MuseButton(
+            onClick = onClearSavedKey,
+            style = MuseButtonStyle.Danger,
+            modifier = Modifier.fillMaxWidth().testTag("channel:clear-api-key-exit"),
+        ) {
+            Text(clearApiKeyButtonLabel())
+        }
+    }
+
+    if (channel.group == ChannelGroup.CUSTOM) {
+        MuseButton(
+            onClick = onDeleteChannel,
+            style = MuseButtonStyle.Danger,
+            modifier = Modifier.fillMaxWidth().testTag("channel:delete"),
+        ) {
+            Text("删除渠道")
+        }
+    }
+}
+
+@Composable
+private fun OfficialAccountDetailContent(
+    channel: ModelChannel,
+    savedKeyPresent: Boolean,
+    onEdit: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val palette = LocalMuseAppearance.current.palette
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var balance by remember(channel.id, savedKeyPresent) { mutableStateOf<ChannelBalance?>(null) }
+    var balanceError by remember(channel.id, savedKeyPresent) { mutableStateOf<String?>(null) }
+    var querying by remember(channel.id, savedKeyPresent) { mutableStateOf(false) }
+
+    PageHeader(
+        title = "账号",
+        subtitle = channel.name,
+        onBack = onBack,
+        trailing = {
+            MuseButton(onClick = onEdit, style = MuseButtonStyle.Tonal, modifier = Modifier.testTag("channel:detail-edit")) {
+                Text("编辑")
+            }
+        },
+    )
+
+    // 账号卡：不编造头像/手机号
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ChannelGroupTitle(channel.name)
+        MuseCard(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(44.dp).clip(CircleShape).background(palette.accent.copy(alpha = 0.16f)),
+                ) {
+                    Text(channel.name.take(1), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = palette.accent)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(channel.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = palette.text)
+                    Text(
+                        text = officialAccountSubtitle(savedKeyPresent),
+                        fontSize = 13.sp,
+                        color = palette.subText,
+                        modifier = Modifier.testTag("channel:official-account-subtitle"),
+                    )
+                }
+            }
+        }
+    }
+
+    // 余额卡
+    val cardModel = balanceCardModel(channel.id, savedKeyPresent, balance)
+    val rechargeUrl = officialRechargeUrl(channel.id)
+    val usageUrl = officialUsageUrl(channel.id)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ChannelGroupTitle("余额")
+        MuseCard(Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("充值余额", fontSize = 13.sp, color = palette.subText)
+                        Text(
+                            text = if (cardModel.topUpText == "--") "--" else "${cardModel.topUpText} ${balance?.currency ?: "CNY"}",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.text,
+                            modifier = Modifier.testTag("channel:balance-topped-up"),
+                        )
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("赠送余额", fontSize = 13.sp, color = palette.subText)
+                        Text(
+                            text = if (cardModel.grantedText == "--") "--" else "${cardModel.grantedText} ${balance?.currency ?: "CNY"}",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.text,
+                            modifier = Modifier.testTag("channel:balance-granted"),
+                        )
+                    }
+                }
+                Text(text = cardModel.hint, fontSize = 12.sp, color = palette.subText, modifier = Modifier.testTag("channel:balance-hint"))
+                if (cardModel.showDeductionNote) {
+                    Text("账号模型的费用从余额中扣除", fontSize = 12.sp, color = palette.subText)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    if (rechargeUrl != null && isAllowedOfficialHttpsUrl(rechargeUrl)) {
+                        MuseButton(
+                            onClick = { openOfficialUrlInBrowser(context, rechargeUrl) },
+                            style = MuseButtonStyle.Filled,
+                            modifier = Modifier.weight(1f).testTag("channel:top-up"),
+                        ) { Text("去充值") }
+                    }
+                    if (usageUrl != null && isAllowedOfficialHttpsUrl(usageUrl)) {
+                        MuseButton(
+                            onClick = { openOfficialUrlInBrowser(context, usageUrl) },
+                            style = MuseButtonStyle.Outline,
+                            modifier = Modifier.weight(1f).testTag("channel:usage"),
+                        ) { Text("用量明细") }
+                    }
+                }
+                if (cardModel.canQueryApi) {
+                    MuseButton(
+                        onClick = {
+                            if (querying) return@MuseButton
+                            querying = true
+                            balanceError = null
+                            scope.launch {
+                                try {
+                                    val key = withContext(Dispatchers.IO) { ChannelKeyStore.loadKey(context, channel.id) }
+                                    val result = withContext(Dispatchers.IO) {
+                                        fetchDeepSeekBalance(key.orEmpty())
+                                    }
+                                    if (result.isSuccess) {
+                                        balance = result.getOrNull()
+                                        balanceError = null
+                                    } else {
+                                        balance = null
+                                        balanceError = result.exceptionOrNull()?.message ?: "余额查询失败"
+                                    }
+                                } finally {
+                                    querying = false
+                                }
+                            }
+                        },
+                        enabled = !querying,
+                        style = MuseButtonStyle.Tonal,
+                        modifier = Modifier.fillMaxWidth().testTag("channel:query-balance"),
+                    ) { Text(if (querying) "查询中…" else "查询余额") }
+                }
+                balanceError?.let {
+                    Text(text = it, fontSize = 12.sp, color = palette.danger, modifier = Modifier.testTag("channel:balance-error"))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SubscriptionLoginBottomSheet(
+    info: SubscriptionLoginSheetInfo,
+    onDismiss: () -> Unit,
+    onOpenDetail: () -> Unit,
+) {
+    val palette = LocalMuseAppearance.current.palette
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var feedback by remember(info.channelId) { mutableStateOf<String?>(null) }
+
+    // 打开弹层即 ACTION_VIEW 跳官网登录 URL；绝不修改渠道状态
+    LaunchedEffect(info.loginUrl) {
+        if (isAllowedOfficialHttpsUrl(info.loginUrl)) {
+            openOfficialUrlInBrowser(context, info.loginUrl)
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("channel:subscription-sheet"),
     ) {
-        Text("删除渠道")
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = info.title,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.text,
+                    modifier = Modifier.weight(1f).testTag("channel:subscription-sheet-title"),
+                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(palette.subText.copy(alpha = 0.12f))
+                        .clickable { onDismiss() }
+                        .testTag("channel:subscription-sheet-close"),
+                ) {
+                    Text("✕", fontSize = 16.sp, color = palette.text)
+                }
+            }
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(64.dp).clip(CircleShape).background(palette.accent.copy(alpha = 0.16f)),
+                ) {
+                    Text(info.title.removePrefix("登录 ").take(1), fontSize = 26.sp, fontWeight = FontWeight.Bold, color = palette.accent)
+                }
+            }
+            Text(
+                text = "在浏览器中完成登录",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = palette.text,
+                modifier = Modifier.fillMaxWidth().testTag("channel:subscription-sheet-headline"),
+            )
+            Text(
+                text = info.statusText,
+                fontSize = 14.sp,
+                color = palette.subText,
+                modifier = Modifier.testTag("channel:subscription-sheet-status"),
+            )
+            Text(text = info.notice, fontSize = 12.sp, color = palette.subText)
+            feedback?.let {
+                Text(text = it, fontSize = 13.sp, color = palette.ok, modifier = Modifier.testTag("channel:subscription-copy-feedback"))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                MuseButton(
+                    onClick = {
+                        if (isAllowedOfficialHttpsUrl(info.loginUrl)) {
+                            openOfficialUrlInBrowser(context, info.loginUrl)
+                            feedback = "已重新在浏览器打开登录页"
+                        }
+                    },
+                    style = MuseButtonStyle.Outline,
+                    modifier = Modifier.weight(1f).testTag("channel:subscription-reopen"),
+                ) { Text("重新打开") }
+                MuseButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(info.loginUrl))
+                        feedback = SUBSCRIPTION_COPIED_FEEDBACK
+                    },
+                    style = MuseButtonStyle.Filled,
+                    modifier = Modifier.weight(1f).testTag("channel:subscription-copy"),
+                ) { Text("复制链接") }
+            }
+            MuseButton(
+                onClick = onOpenDetail,
+                style = MuseButtonStyle.Tonal,
+                modifier = Modifier.fillMaxWidth().testTag("channel:subscription-goto-detail"),
+            ) { Text("前往 API Key 配置 ›") }
+        }
     }
 }
 
