@@ -316,4 +316,30 @@ class ModelChannelsTest {
             ),
         )
     }
+
+    // ---- 防回归：SettingDetailPage 父 Column 已 verticalScroll，根 Column 不可再嵌套滚动 ----
+
+    @Test
+    fun modelChannelsPage_rootColumnDoesNotNestVerticalScroll() {
+        val rel = "src/main/java/com/droidbridge/root/ModelChannelsPage.kt"
+        val candidates = sequenceOf(
+            java.io.File(rel),
+            java.io.File("root-frontend", rel),
+            java.io.File("droidbridge/root-frontend", rel),
+        )
+        val sourceFile = candidates.firstOrNull { it.isFile }
+            ?: throw AssertionError("ModelChannelsPage.kt not found from ${System.getProperty("user.dir")}")
+        val code = sourceFile.readText()
+            .replace(Regex("""/\*[\s\S]*?\*/"""), "")
+            .lines()
+            .filterNot { it.trimStart().startsWith("//") }
+            .joinToString("\n")
+        assertFalse("根 Column 不允许再使用 verticalScroll，避免 infinity maximum height 闪退",
+            code.contains("verticalScroll"))
+        val rootColumnBlock = code.substringAfter("internal fun ModelChannelsPage(")
+            .substringAfter("Column(")
+            .substringBefore("verticalArrangement = Arrangement.spacedBy(18.dp)")
+        assertTrue("根 Column 应使用 fillMaxWidth", rootColumnBlock.contains(".fillMaxWidth()"))
+        assertFalse("根 Column 不应使用 fillMaxSize", rootColumnBlock.contains(".fillMaxSize()"))
+    }
 }
