@@ -1,0 +1,2 @@
+504ab27065bcf2f7a50726ef3dfc90040b716f2e3b211688bdd6519b77c76b37  MusePhoneAgent-v7.2.3-internal-module-fixed.zip
+d91e03b8fe1df226fbde107cafed626bcd626c6eea038145e50390bbfd1526ca  MusePhoneAgent-v7.2.3-internal-fixed.apk
